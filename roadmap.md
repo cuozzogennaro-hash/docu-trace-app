@@ -1,0 +1,1 @@
+- [ ] Prima campagna pubblicitaria (brief → ricerca → canale → creatività → lancio)
