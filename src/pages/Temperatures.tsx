@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { formatExpectedRange } from "@/lib/temperatureRange";
 import { Thermometer, ShieldCheck, AlertTriangle, XCircle, Wrench, PowerOff } from "lucide-react";
 import AssetServiceDialog, { reactivateAsset } from "@/components/AssetServiceDialog";
 
@@ -174,6 +175,9 @@ export default function Temperatures() {
                     {outOfRange ? "Fuori range" : "Rilevata"}
                   </span>
                 </div>
+                {outOfRange && formatExpectedRange(min, max) && (
+                  <div className="text-xs text-destructive">{formatExpectedRange(min, max)}</div>
+                )}
               </div>
               <div
                 className={`font-display text-xl font-bold ${
@@ -230,6 +234,9 @@ export default function Temperatures() {
                           {outOfRange ? "Fuori range" : "Rilevata nel periodo"}
                         </span>
                       </div>
+                      {outOfRange && formatExpectedRange(min, max) && (
+                        <div className="text-xs text-destructive">{formatExpectedRange(min, max)}</div>
+                      )}
                     </div>
                     <div
                       className={`font-display text-xl font-bold ${
