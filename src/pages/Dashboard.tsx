@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
+import { shoppingListCount } from "@/lib/shoppingList";
 import { Card } from "@/components/ui/card";
 import PageHeader from "@/components/PageHeader";
 import CompanyHeader from "@/components/CompanyHeader";
@@ -116,7 +117,7 @@ export default function Dashboard() {
       const [rm, pr, oos, rmExp, prExp, prepExp, shelfRes, sanitAssign, tempAssign, sanitRecs, tempRecs, nc, assetsRes] = await Promise.all([
         supabase.from("raw_materials").select("id", { count: "exact", head: true }),
         supabase.from("products").select("id", { count: "exact", head: true }),
-        supabase.from("raw_materials").select("id", { count: "exact", head: true }).eq("is_out_of_stock", true),
+        shoppingListCount(),
         supabase.from("raw_materials").select("expiry_date").eq("is_out_of_stock", false).not("expiry_date", "is", null),
         supabase.from("products").select("production_date, preservation_type").eq("is_out_of_stock", false),
         supabase.from("preparations").select("internal_expiry").eq("is_out_of_stock", false),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { shoppingListQuery } from "@/lib/shoppingList";
 import PageHeader from "@/components/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,11 +17,7 @@ export default function Shopping() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   async function load() {
-    const { data } = await supabase
-      .from("raw_materials")
-      .select("*")
-      .eq("is_out_of_stock", true)
-      .is("reordered_at", null)
+    const { data } = await shoppingListQuery("*")
       .order("category")
       .order("product_name");
     const list = data ?? [];
