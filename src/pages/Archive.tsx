@@ -7,6 +7,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Pencil, Trash2, Loader2, FileDown, ChevronRight, Search, ChevronDown, Calendar, AlertTriangle, Thermometer } from "lucide-react";
@@ -519,6 +529,7 @@ function ArchiveTable({ tableKey, company, productsLabel }: { tableKey: TableKey
   const [blocked, setBlocked] = useState<
     { materialName: string; products: { id: string; name: string; internal_lot: string | null }[] }[]
   >([]);
+  const [bulkDelete, setBulkDelete] = useState<{ ids: string[]; label: string } | null>(null);
 
   async function findBlockingProducts(ids: string[]) {
     const { data, error } = await supabase
@@ -714,9 +725,8 @@ function ArchiveTable({ tableKey, company, productsLabel }: { tableKey: TableKey
     load();
   }
 
-  async function removeMany(ids: string[], label: string) {
+  async function deleteManyConfirmed(ids: string[], label: string) {
     if (ids.length === 0) return;
-    if (!confirm(`Eliminare ${ids.length} record di "${label}"? L'azione è irreversibile.`)) return;
     if (tableKey === "raw_materials") {
       const blocking = await findBlockingProducts(ids);
       if (blocking.length > 0) { setBlocked(blocking); return; }
@@ -726,6 +736,36 @@ function ArchiveTable({ tableKey, company, productsLabel }: { tableKey: TableKey
     toast.success(`${ids.length} record eliminati`);
     load();
   }
+
+  const bulkDeleteCount = bulkDelete?.ids.length ?? 0;
+  const BulkDeleteDialog = (
+    <AlertDialog open={!!bulkDelete} onOpenChange={(open) => !open && setBulkDelete(null)}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            Eliminare {bulkDeleteCount} {bulkDeleteCount === 1 ? "elemento" : "elementi"}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            Stai per eliminare {bulkDeleteCount} {bulkDeleteCount === 1 ? "elemento" : "elementi"} da “{bulkDelete?.label}”.
+            L'operazione è irreversibile e non può essere annullata.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Annulla</AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={() => {
+              const pending = bulkDelete;
+              setBulkDelete(null);
+              if (pending) void deleteManyConfirmed(pending.ids, pending.label);
+            }}
+          >
+            Elimina {bulkDeleteCount} {bulkDeleteCount === 1 ? "elemento" : "elementi"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 
   const BlockedDialog = (
     <Dialog open={blocked.length > 0} onOpenChange={(o) => !o && setBlocked([])}>
@@ -1137,14 +1177,6 @@ function ArchiveTable({ tableKey, company, productsLabel }: { tableKey: TableKey
                     >
                       <FileDown size={14} /> PDF
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 text-destructive hover:text-destructive"
-                      onClick={() => removeMany(mg.items.map((r: any) => r.id), mg.monthLabel)}
-                    >
-                      <Trash2 size={14} /> Elimina
-                    </Button>
                   </div>
                 </div>
                 <CollapsibleContent>
@@ -1198,6 +1230,17 @@ function ArchiveTable({ tableKey, company, productsLabel }: { tableKey: TableKey
                       </Collapsible>
                     ))}
                   </div>
+                  <div className="flex justify-end border-t bg-card px-3 py-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 px-2 text-xs font-normal text-muted-foreground hover:text-destructive"
+                      onClick={() => setBulkDelete({ ids: mg.items.map((r: any) => r.id), label: mg.monthLabel })}
+                    >
+                      <Trash2 size={14} /> Elimina {mg.items.length} {mg.items.length === 1 ? "elemento" : "elementi"}
+                    </Button>
+                  </div>
                 </CollapsibleContent>
               </Card>
             </Collapsible>
@@ -1227,6 +1270,7 @@ function ArchiveTable({ tableKey, company, productsLabel }: { tableKey: TableKey
             )}
           </DialogContent>
         </Dialog>
+      {BulkDeleteDialog}
       {BlockedDialog}
       </>
     );
