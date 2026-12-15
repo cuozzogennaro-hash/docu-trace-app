@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useSuperAdmin } from "@/hooks/useSuperAdmin";
+import { getAdminSubscriptionCounts, getAdminSubscriptionStatus } from "@/lib/adminSubscriptionStatus";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -63,17 +64,6 @@ type Partner = {
 function fmtDate(d: string | null) {
   if (!d) return "—";
   return new Date(d).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
-}
-
-function isPaying(s: AdminUser["subscription"]) {
-  if (!s) return false;
-  if (s.status === "trialing") return false;
-  if (s.paddle_subscription_id?.startsWith("local_trial_")) return false;
-  return ["active", "past_due"].includes(s.status);
-}
-
-function isTrialing(s: AdminUser["subscription"]) {
-  return s?.status === "trialing" || s?.paddle_subscription_id?.startsWith("local_trial_");
 }
 
 export default function AdminDashboard() {
@@ -188,9 +178,12 @@ export default function AdminDashboard() {
     return (u.email || "").toLowerCase().includes(q) || (u.business_name || "").toLowerCase().includes(q);
   });
 
+  const now = Date.now();
   const total = users.length;
-  const paying = users.filter((u) => isPaying(u.subscription)).length;
-  const trialing = users.filter((u) => isTrialing(u.subscription)).length;
+  const { paying, trialing, trialExpired } = getAdminSubscriptionCounts(
+    users.map((u) => u.subscription),
+    now,
+  );
   const activeLast7 = users.filter((u) => {
     if (!u.last_seen_at) return false;
     return new Date(u.last_seen_at).getTime() > Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -208,9 +201,10 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <StatCard icon={Users} label="Utenti totali" value={total} />
         <StatCard icon={Clock} label="In prova" value={trialing} />
+        <StatCard icon={Clock} label="Prova scaduta" value={trialExpired} />
         <StatCard icon={CreditCard} label="Paganti" value={paying} />
         <StatCard icon={CheckCircle2} label="Attivi ultimi 7gg" value={activeLast7} />
       </div>
@@ -249,7 +243,7 @@ export default function AdminDashboard() {
                   <td className="px-3 py-2 text-muted-foreground">{u.business_name || "—"}</td>
                   <td className="px-3 py-2 text-muted-foreground">{fmtDate(u.created_at)}</td>
                   <td className="px-3 py-2 text-muted-foreground">{fmtDate(u.last_seen_at)}</td>
-                  <td className="px-3 py-2"><StatusBadge sub={u.subscription} /></td>
+                  <td className="px-3 py-2"><StatusBadge sub={u.subscription} now={now} /></td>
                   <td className="px-3 py-2 text-muted-foreground">{fmtDate(u.subscription?.current_period_end ?? null)}</td>
                   <td className="px-3 py-2 text-right">
                     {partnerIds.has(u.id) ? (
@@ -396,12 +390,14 @@ function StatCard({ icon: Icon, label, value }: { icon: any; label: string; valu
   );
 }
 
-function StatusBadge({ sub }: { sub: AdminUser["subscription"] }) {
-  if (!sub) return <Badge variant="outline">Nessuno</Badge>;
-  if (isPaying(sub)) return <Badge className="bg-emerald-600 hover:bg-emerald-600">Pagante</Badge>;
-  if (isTrialing(sub)) return <Badge className="bg-amber-500 hover:bg-amber-500">In prova</Badge>;
-  if (sub.status === "canceled") return <Badge variant="destructive">Annullato</Badge>;
-  return <Badge variant="outline">{sub.status}</Badge>;
+function StatusBadge({ sub, now }: { sub: AdminUser["subscription"]; now: number }) {
+  const status = getAdminSubscriptionStatus(sub, now);
+  if (status === "none") return <Badge variant="outline">Nessuno</Badge>;
+  if (status === "paying") return <Badge className="bg-emerald-600 hover:bg-emerald-600">Pagante</Badge>;
+  if (status === "trialing") return <Badge className="bg-amber-500 hover:bg-amber-500">In prova</Badge>;
+  if (status === "trial_expired") return <Badge variant="destructive">Prova scaduta</Badge>;
+  if (status === "canceled") return <Badge variant="destructive">Annullato</Badge>;
+  return <Badge variant="outline">{sub?.status}</Badge>;
 }
 
 function TrafficSection({
