@@ -118,8 +118,8 @@ export default function Dashboard() {
         supabase.from("products").select("id", { count: "exact", head: true }),
         supabase.from("raw_materials").select("id", { count: "exact", head: true }).eq("is_out_of_stock", true),
         supabase.from("raw_materials").select("expiry_date").eq("is_out_of_stock", false).not("expiry_date", "is", null),
-        supabase.from("products").select("production_date, preservation_type"),
-        supabase.from("preparations").select("internal_expiry"),
+        supabase.from("products").select("production_date, preservation_type").eq("is_out_of_stock", false),
+        supabase.from("preparations").select("internal_expiry").eq("is_out_of_stock", false),
         supabase.from("label_rules" as any).select("params").eq("department_key", "salumeria").eq("rule_key", "shelf_life").maybeSingle(),
         supabase.from("task_assignments").select("asset_id, frequency").eq("task_type", "sanitation"),
         supabase.from("task_assignments").select("asset_id, frequency").eq("task_type", "temperature"),
@@ -134,7 +134,7 @@ export default function Dashboard() {
       const tally = (iso: string | null | undefined) => {
         const st = getExpiryStatus(iso);
         if (st === "expired") expired++;
-        else if (st === "today" || st === "soon") expiringSoon++;
+        else if (st === "today" || st === "soon" || st === "week") expiringSoon++;
       };
       for (const r of ((rmExp.data as any[]) ?? [])) tally(r.expiry_date);
       for (const r of ((prExp.data as any[]) ?? [])) tally(computeProductExpiry(r.production_date, r.preservation_type, shelf));
