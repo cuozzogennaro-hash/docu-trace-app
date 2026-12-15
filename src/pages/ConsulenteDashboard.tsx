@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import ConsulenteClientDetail from "./ConsulenteClientDetail";
 import { generateClientHaccpReport } from "@/lib/consulenteReport";
 import logoShield from "@/assets/logo-shield.png";
+import { buildClientNameMap, resolveClientName, displayClientName } from "@/lib/consulenteClientNames";
 
 type Cliente = {
   id: string;
@@ -109,9 +110,28 @@ export default function ConsulenteDashboard() {
       if (error) {
         console.error("Errore caricamento clienti consulente:", error);
         setClienti([]);
-      } else {
-        setClienti((data as Cliente[]) ?? []);
+        setLoading(false);
+        return;
       }
+
+      // La ragione sociale è in company_settings: la RPC la restituisce solo per i clienti collegati.
+      // Se fallisce, la lista resta quella dei profili (comportamento precedente).
+      const { data: names, error: namesError } = await supabase.rpc("consulente_client_names");
+      if (cancelled) return;
+      if (namesError) console.error("Errore caricamento nomi clienti:", namesError);
+      const nameMap = buildClientNameMap(namesError ? null : names);
+
+      const rows = ((data as Cliente[]) ?? []).map((c) => ({
+        ...c,
+        business_name: resolveClientName(c.id, nameMap, c.business_name),
+      }));
+      rows.sort((a, b) => {
+        if (!a.business_name && !b.business_name) return 0;
+        if (!a.business_name) return 1;
+        if (!b.business_name) return -1;
+        return a.business_name.localeCompare(b.business_name, "it");
+      });
+      setClienti(rows);
       setLoading(false);
     }
 
@@ -345,7 +365,7 @@ export default function ConsulenteDashboard() {
                     return (
                       <TableRow key={c.id}>
                         <TableCell className="font-medium">
-                          {c.business_name || "—"}
+                          {displayClientName(c.business_name)}
                         </TableCell>
                         <TableCell>{c.email || "—"}</TableCell>
                         <TableCell className="text-muted-foreground">

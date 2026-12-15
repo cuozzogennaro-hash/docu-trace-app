@@ -1632,6 +1632,13 @@ export type Database = {
     }
     Functions: {
       admin_overdue_tasks: { Args: { p_user_id: string }; Returns: Json }
+      consulente_client_names: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          business_name: string
+          client_id: string
+        }[]
+      }
       create_product_with_blast: {
         Args: {
           p_blast_cycle_type: string
