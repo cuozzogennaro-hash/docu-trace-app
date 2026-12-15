@@ -4,11 +4,19 @@ import { Check } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ActivityProfileTab() {
-  const { profile, setProfile } = useActivityProfile();
+  const { profile, setProfile, canEdit } = useActivityProfile();
 
-  function pick(p: ActivityProfile) {
-    setProfile(p);
-    toast.success(`Profilo aggiornato: ${ACTIVITY_LABELS[p].label}`);
+  async function pick(p: ActivityProfile) {
+    if (!canEdit) {
+      toast.error("Solo il titolare può modificare il tipo di attività");
+      return;
+    }
+    try {
+      await setProfile(p);
+      toast.success(`Profilo aggiornato: ${ACTIVITY_LABELS[p].label}`);
+    } catch {
+      toast.error("Salvataggio non riuscito. Riprova.");
+    }
   }
 
   return (
@@ -29,7 +37,8 @@ export default function ActivityProfileTab() {
             <Card
               key={key}
               onClick={() => pick(key)}
-              className={`p-4 cursor-pointer transition hover:border-primary hover:shadow-soft ${active ? "border-primary bg-primary/5" : ""}`}
+              aria-disabled={!canEdit}
+              className={`p-4 ${canEdit ? "cursor-pointer" : "cursor-not-allowed opacity-60"} transition hover:border-primary hover:shadow-soft ${active ? "border-primary bg-primary/5" : ""}`}
             >
               <div className="flex items-center gap-3">
                 <div className="text-3xl shrink-0">{meta.emoji}</div>

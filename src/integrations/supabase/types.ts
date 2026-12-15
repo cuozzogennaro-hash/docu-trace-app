@@ -213,6 +213,7 @@ export type Database = {
       }
       company_settings: {
         Row: {
+          activity_profile: string | null
           address: string | null
           business_name: string | null
           city: string | null
@@ -227,6 +228,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          activity_profile?: string | null
           address?: string | null
           business_name?: string | null
           city?: string | null
@@ -240,6 +242,7 @@ export type Database = {
           vat?: string | null
         }
         Update: {
+          activity_profile?: string | null
           address?: string | null
           business_name?: string | null
           city?: string | null
