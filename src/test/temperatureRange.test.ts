@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatExpectedRange } from "@/lib/temperatureRange";
+import { formatExpectedRange, getTemperatureOutcome } from "@/lib/temperatureRange";
 
 describe("intervallo atteso temperature", () => {
   it("intervallo completo", () => {
@@ -27,5 +27,51 @@ describe("intervallo atteso temperature", () => {
     expect(formatExpectedRange(-22, -18)).toBe("Atteso: da -22 a -18 °C");
     expect(formatExpectedRange(-2, 2)).toBe("Atteso: da -2 a 2 °C");
     expect(formatExpectedRange(null, -18)).toBe("Max -18 °C");
+  });
+});
+
+describe("esito temperature per PDF e riepilogo", () => {
+  it("solo massimo: sopra è fuori range, sotto o uguale è conforme", () => {
+    expect(getTemperatureOutcome(5, null, 4)).toBe("out_of_range");
+    expect(getTemperatureOutcome(3, null, 4)).toBe("in_range");
+    expect(getTemperatureOutcome(4, null, 4)).toBe("in_range");
+  });
+
+  it("solo minimo: sotto è fuori range, sopra o uguale è conforme", () => {
+    expect(getTemperatureOutcome(-1, 0, null)).toBe("out_of_range");
+    expect(getTemperatureOutcome(1, 0, null)).toBe("in_range");
+    expect(getTemperatureOutcome(0, 0, null)).toBe("in_range");
+  });
+
+  it("entrambi i limiti: valori dentro e sui limiti conformi, fuori non conformi", () => {
+    expect(getTemperatureOutcome(2, 0, 4)).toBe("in_range");
+    expect(getTemperatureOutcome(0, 0, 4)).toBe("in_range");
+    expect(getTemperatureOutcome(4, 0, 4)).toBe("in_range");
+    expect(getTemperatureOutcome(-1, 0, 4)).toBe("out_of_range");
+    expect(getTemperatureOutcome(5, 0, 4)).toBe("out_of_range");
+  });
+
+  it("nessun limite: nessun esito", () => {
+    expect(getTemperatureOutcome(2, null, null)).toBeNull();
+    expect(getTemperatureOutcome(2, undefined, undefined)).toBeNull();
+  });
+
+  it("il limite zero è valido e non viene trattato come assente", () => {
+    expect(getTemperatureOutcome(1, null, 0)).toBe("out_of_range");
+    expect(getTemperatureOutcome(0, null, 0)).toBe("in_range");
+    expect(getTemperatureOutcome(-1, 0, null)).toBe("out_of_range");
+    expect(getTemperatureOutcome(0, 0, null)).toBe("in_range");
+  });
+
+  it("temperatura nulla, vuota o non numerica: nessun esito", () => {
+    expect(getTemperatureOutcome(null, 0, 4)).toBeNull();
+    expect(getTemperatureOutcome("", 0, 4)).toBeNull();
+    expect(getTemperatureOutcome("non numerico", 0, 4)).toBeNull();
+  });
+
+  it("limiti nulli, vuoti o non numerici non producono falsi esiti", () => {
+    expect(getTemperatureOutcome(2, "", "")).toBeNull();
+    expect(getTemperatureOutcome(2, "non numerico", null)).toBeNull();
+    expect(getTemperatureOutcome(5, "non numerico", 4)).toBe("out_of_range");
   });
 });

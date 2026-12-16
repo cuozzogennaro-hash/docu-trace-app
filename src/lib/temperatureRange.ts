@@ -8,6 +8,18 @@ function toNumber(v: Limit): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+export type TemperatureOutcome = "in_range" | "out_of_range" | null;
+
+// Limiti inclusi, come nella pagina Temperatures: basta una soglia per valutare.
+export function getTemperatureOutcome(temperature: Limit, min: Limit, max: Limit): TemperatureOutcome {
+  const t = toNumber(temperature);
+  const lo = toNumber(min);
+  const hi = toNumber(max);
+  if (t === null || (lo === null && hi === null)) return null;
+  if ((lo !== null && t < lo) || (hi !== null && t > hi)) return "out_of_range";
+  return "in_range";
+}
+
 export function formatExpectedRange(min: Limit, max: Limit): string | null {
   const lo = toNumber(min);
   const hi = toNumber(max);

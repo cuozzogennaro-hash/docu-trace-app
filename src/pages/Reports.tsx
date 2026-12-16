@@ -18,6 +18,7 @@ import HaccpDeclarationCard from "@/components/reports/HaccpDeclarationCard";
 import { loadClosures } from "@/hooks/useClosures";
 import { closedDaysWithoutRecords, closedPdfNote, type ClosureData } from "@/lib/closures";
 import { romeToday } from "@/lib/backfillWindow";
+import { getTemperatureOutcome } from "@/lib/temperatureRange";
 
 type ReportKey =
   | "temperatures"
@@ -385,8 +386,12 @@ export default function Reports() {
         const min = r.assets?.target_temp_min;
         const max = r.assets?.target_temp_max;
         const t = Number(r.temperature);
+        const outcome = getTemperatureOutcome(r.temperature, min, max);
         let esito = r.__outOfService ? "FUORI SERVIZIO" : r.__closed ? "CHIUSO" : "—";
-        if (!r.__outOfService && min != null && max != null) esito = t >= Number(min) && t <= Number(max) ? "OK" : "FUORI RANGE";
+        if (!r.__outOfService && !r.__closed) {
+          if (outcome === "in_range") esito = "OK";
+          else if (outcome === "out_of_range") esito = "FUORI RANGE";
+        }
         return [
           formatDate(r.event_date),
           r.assets?.name ?? "—",
@@ -1012,10 +1017,10 @@ export default function Reports() {
     buckets.temps.forEach((r) => {
       const min = r.assets?.target_temp_min;
       const max = r.assets?.target_temp_max;
-      const t = Number(r.temperature);
-      if (min != null && max != null && !isNaN(t)) {
-        if (t >= Number(min) && t <= Number(max)) inR++; else outR++;
-      }
+      if (r.__outOfService || r.__closed) return;
+      const outcome = getTemperatureOutcome(r.temperature, min, max);
+      if (outcome === "in_range") inR++;
+      else if (outcome === "out_of_range") outR++;
     });
     return {
       tempTotal: buckets.temps.length,
