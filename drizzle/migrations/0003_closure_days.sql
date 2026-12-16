@@ -1,9 +1,3 @@
--- ============================================================================
--- NON APPLICATA — in attesa dell'ok esplicito del titolare.
--- Anteprima e app pubblicata condividono lo stesso database: applicare questo
--- file ha effetto immediato anche sull'app online. Da applicare byte per byte
--- con lo strumento di migration del progetto (diventerà 0003_closure_days).
--- ============================================================================
 -- Giorni di chiusura e ferie.
 -- - closure_weekly_rules: chiusura settimanale a versioni. Ogni modifica vale
 --   da oggi (Europe/Rome) in avanti: per una data D si applica la versione con

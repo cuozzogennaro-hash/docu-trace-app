@@ -22,6 +22,13 @@
       "when": 1797379990552,
       "tag": "0002_backfill_72h_window",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797382826099,
+      "tag": "0003_closure_days",
+      "breakpoints": true
     }
   ]
 }

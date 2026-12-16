@@ -211,6 +211,81 @@ export type Database = {
         }
         Relationships: []
       }
+      closure_periods: {
+        Row: {
+          created_at: string
+          end_date: string
+          id: string
+          label: string | null
+          start_date: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          end_date: string
+          id?: string
+          label?: string | null
+          start_date: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          end_date?: string
+          id?: string
+          label?: string | null
+          start_date?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "closure_periods_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      closure_weekly_rules: {
+        Row: {
+          created_at: string
+          id: string
+          updated_at: string
+          user_id: string
+          valid_from: string
+          weekdays: number[]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          updated_at?: string
+          user_id: string
+          valid_from?: string
+          weekdays?: number[]
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+          valid_from?: string
+          weekdays?: number[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "closure_weekly_rules_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       company_settings: {
         Row: {
           activity_profile: string | null
@@ -1680,6 +1755,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_closed_day: {
+        Args: { p_date: string; p_user_id: string }
+        Returns: boolean
+      }
       link_consulente_by_code: { Args: { p_code: string }; Returns: Json }
       move_to_dlq: {
         Args: {
@@ -1779,6 +1858,7 @@ export type Database = {
         }
         Returns: Json
       }
+      operator_closures: { Args: { p_operator_id: string }; Returns: Json }
       operator_company: { Args: { p_operator_id: string }; Returns: Json }
       operator_login: {
         Args: { p_handle: string; p_pin: string }
