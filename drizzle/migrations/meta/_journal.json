@@ -15,6 +15,13 @@
       "when": 1797378214108,
       "tag": "0001_consulente_client_names",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797379990552,
+      "tag": "0002_backfill_72h_window",
+      "breakpoints": true
     }
   ]
 }

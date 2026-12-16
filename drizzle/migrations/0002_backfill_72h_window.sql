@@ -1,4 +1,3 @@
--- NON APPLICATA. Da applicare solo con ok esplicito del titolare.
 -- Recupero registrazioni mancanti di temperature e sanificazioni.
 -- I registri hanno solo la data dell'evento (event_date): finestra a granularità
 -- di data = oggi e le 3 date precedenti (fuso Europe/Rome), mai date future.
