@@ -11,6 +11,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { Sparkles, ShieldCheck, CheckCircle2, AlertTriangle, XCircle, PowerOff } from "lucide-react";
 import AssetServiceDialog, { reactivateAsset } from "@/components/AssetServiceDialog";
+import { useAuth } from "@/hooks/useAuth";
+import { useOperatorSession } from "@/hooks/useOperatorSession";
+import { romeToday, getEntryState, entryNotice } from "@/lib/backfillWindow";
 
 function periodBounds(eventDate: string) {
   const ed = new Date(eventDate + "T00:00:00");
@@ -26,7 +29,12 @@ function periodBounds(eventDate: string) {
 export default function Sanitations() {
   const { assets, refresh } = useAssets();
   const [assetId, setAssetId] = useState("");
-  const [eventDate, setEventDate] = useState(new Date().toISOString().slice(0, 10));
+  const [eventDate, setEventDate] = useState(romeToday());
+  // Recupero registrazioni mancanti: solo titolare (sessione senza operatore attivo)
+  const { session } = useAuth();
+  const { operator: sessionOperator } = useOperatorSession();
+  const entry = getEntryState(eventDate, { isOwner: !!session && !sessionOperator });
+  const notice = entryNotice(eventDate, entry);
   const [productUsed, setProductUsed] = useState("");
   const [rows, setRows] = useState<any[]>([]);
   const [periodRows, setPeriodRows] = useState<any[]>([]);
@@ -87,6 +95,7 @@ export default function Sanitations() {
   }, [eventDate]);
 
   function handleSave() {
+    if (entry.mode === "readonly") return toast.error(notice ?? "Sola lettura");
     if (!assetId) return toast.error("Seleziona un asset");
     setPinOpen(true);
   }
@@ -136,7 +145,22 @@ export default function Sanitations() {
             <Input value={productUsed} onChange={(e) => setProductUsed(e.target.value)} placeholder="Detergente/sanificante" />
           </div>
         </div>
-        <Button onClick={handleSave} disabled={busy} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
+        {notice && (
+          <div
+            role="status"
+            className={`mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${
+              entry.mode === "backfill"
+                ? "border-yellow-500 bg-yellow-50/50 text-yellow-800 dark:bg-yellow-950/20 dark:text-yellow-200 font-medium"
+                : "border-border bg-muted/40 text-muted-foreground"
+            }`}
+          >
+            <span>{notice}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => setEventDate(romeToday())}>
+              Torna a oggi
+            </Button>
+          </div>
+        )}
+        <Button onClick={handleSave} disabled={busy || entry.mode === "readonly"} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
           <ShieldCheck size={16} /> Identifica e registra
         </Button>
       </Card>

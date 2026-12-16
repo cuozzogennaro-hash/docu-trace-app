@@ -12,6 +12,9 @@ import { toast } from "sonner";
 import { formatExpectedRange } from "@/lib/temperatureRange";
 import { Thermometer, ShieldCheck, AlertTriangle, XCircle, Wrench, PowerOff } from "lucide-react";
 import AssetServiceDialog, { reactivateAsset } from "@/components/AssetServiceDialog";
+import { useAuth } from "@/hooks/useAuth";
+import { useOperatorSession } from "@/hooks/useOperatorSession";
+import { romeToday, getEntryState, entryNotice } from "@/lib/backfillWindow";
 
 function periodBounds(eventDate: string) {
   const ed = new Date(eventDate + "T00:00:00");
@@ -34,7 +37,12 @@ export default function Temperatures() {
   const tempAssets = tempAssetsAll.filter((a: any) => !a.out_of_service);
   const outOfServiceAssets = tempAssetsAll.filter((a: any) => a.out_of_service);
   const [assetId, setAssetId] = useState("");
-  const [eventDate, setEventDate] = useState(new Date().toISOString().slice(0, 10));
+  const [eventDate, setEventDate] = useState(romeToday());
+  // Recupero registrazioni mancanti: solo titolare (sessione senza operatore attivo)
+  const { session } = useAuth();
+  const { operator: sessionOperator } = useOperatorSession();
+  const entry = getEntryState(eventDate, { isOwner: !!session && !sessionOperator });
+  const notice = entryNotice(eventDate, entry);
   const [temperature, setTemperature] = useState("");
   const [rows, setRows] = useState<any[]>([]);
   const [periodRows, setPeriodRows] = useState<any[]>([]);
@@ -95,6 +103,7 @@ export default function Temperatures() {
   }, [eventDate]);
 
   function handleSave() {
+    if (entry.mode === "readonly") return toast.error(notice ?? "Sola lettura");
     if (!assetId || !temperature) return toast.error("Asset e temperatura obbligatori");
     setPinOpen(true);
   }
@@ -142,7 +151,22 @@ export default function Temperatures() {
             <Input type="number" step="0.1" inputMode="decimal" value={temperature} onChange={(e) => setTemperature(e.target.value)} />
           </div>
         </div>
-        <Button onClick={handleSave} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
+        {notice && (
+          <div
+            role="status"
+            className={`mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${
+              entry.mode === "backfill"
+                ? "border-yellow-500 bg-yellow-50/50 text-yellow-800 dark:bg-yellow-950/20 dark:text-yellow-200 font-medium"
+                : "border-border bg-muted/40 text-muted-foreground"
+            }`}
+          >
+            <span>{notice}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => setEventDate(romeToday())}>
+              Torna a oggi
+            </Button>
+          </div>
+        )}
+        <Button onClick={handleSave} disabled={entry.mode === "readonly"} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
           <ShieldCheck size={16} /> Identifica e registra
         </Button>
       </Card>
