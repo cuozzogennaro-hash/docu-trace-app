@@ -14,6 +14,9 @@ import AssetServiceDialog, { reactivateAsset } from "@/components/AssetServiceDi
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
 import { romeToday, getEntryState, entryNotice } from "@/lib/backfillWindow";
+import { useClosures } from "@/hooks/useClosures";
+import { getClosure } from "@/lib/closures";
+import ClosedDayBanner from "@/components/ClosedDayBanner";
 import { OWNER_OPERATOR_NAME } from "@/lib/bulkEntry";
 
 function periodBounds(eventDate: string) {
@@ -36,6 +39,9 @@ export default function Sanitations() {
   const isOwner = !!session && !sessionOperator;
   const entry = getEntryState(eventDate, { isOwner });
   const notice = entryNotice(eventDate, entry);
+  // Giorno di chiusura: nessuna registrazione dovuta, l'inserimento resta possibile
+  const { data: closures } = useClosures();
+  const closure = getClosure(eventDate, closures);
   // Attrezzature spuntate e prodotto usato per ciascuna: si conferma una volta sola
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [products, setProducts] = useState<Record<string, string>>({});
@@ -145,6 +151,7 @@ export default function Sanitations() {
           <Label htmlFor="san-date">Data</Label>
           <Input id="san-date" type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
         </div>
+        <ClosedDayBanner closure={closure} className="mt-4" />
         {notice && (
           <div
             role="status"
@@ -281,7 +288,7 @@ export default function Sanitations() {
                 </Card>
               ))}
 
-              {notDone.map((a) => {
+              {!closure && notDone.map((a) => {
                 const assign = assignments.find((x) => x.asset_id === a.id);
                 return (
                   <Card
@@ -354,7 +361,7 @@ export default function Sanitations() {
                 </Card>
               ))}
 
-              {rows.length === 0 && notDone.length === 0 && unassigned.length === 0 && (
+              {rows.length === 0 && notDone.length === 0 && unassigned.length === 0 && !closure && (
                 <p className="text-center text-muted-foreground py-8">Nessun asset configurato.</p>
               )}
             </>

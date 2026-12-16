@@ -7,10 +7,13 @@ import PageHeader from "@/components/PageHeader";
 import CompanyHeader from "@/components/CompanyHeader";
 import {
   Sparkles, Thermometer, Package, Factory, AlertTriangle, ShoppingCart,
-  CalendarClock, ShieldAlert, Activity, ChevronLeft, ChevronRight, Pause, Play,
+  CalendarClock, CalendarOff, ShieldAlert, Activity, ChevronLeft, ChevronRight, Pause, Play,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
+import { useClosures } from "@/hooks/useClosures";
+import { getClosure, closedBannerText } from "@/lib/closures";
+import { romeToday } from "@/lib/backfillWindow";
 import { computeProductExpiry, getExpiryStatus } from "@/lib/expiry";
 import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
 import OnboardingChecklist from "@/components/onboarding/OnboardingChecklist";
@@ -74,6 +77,9 @@ export default function Dashboard() {
     ncOpen: 0,
   });
   const [overdue, setOverdue] = useState<OverdueTask[]>([]);
+  // Giorno di chiusura: registri non dovuti, quindi né incompleti né in ritardo
+  const { data: closures } = useClosures();
+  const closedToday = getClosure(romeToday(), closures);
   const [assetSeries, setAssetSeries] = useState<AssetSeries[]>([]);
   const [activityData, setActivityData] = useState<{ day: string; ingressi: number; lavorazioni: number; sanificazioni: number }[]>([]);
   const [topExpiries, setTopExpiries] = useState<ExpiryItem[]>([]);
@@ -294,16 +300,16 @@ export default function Dashboard() {
       to: "/temperature",
       icon: Thermometer,
       label: t("Temperature oggi"),
-      value: `${stats.tempToday}${stats.tempExpected ? "/" + stats.tempExpected : ""}`,
-      sub: stats.tempExpected ? t("rilevazioni previste") : t("rilevazioni"),
+      value: `${stats.tempToday}${stats.tempExpected && !closedToday ? "/" + stats.tempExpected : ""}`,
+      sub: closedToday ? "attività chiusa" : stats.tempExpected ? t("rilevazioni previste") : t("rilevazioni"),
       tone: "from-emerald-500 to-teal-500",
     },
     {
       to: "/sanificazione",
       icon: Sparkles,
       label: t("Sanificazioni oggi"),
-      value: `${stats.sanitToday}${stats.sanitExpected ? "/" + stats.sanitExpected : ""}`,
-      sub: stats.sanitExpected ? t("sanificazioni previste") : t("interventi"),
+      value: `${stats.sanitToday}${stats.sanitExpected && !closedToday ? "/" + stats.sanitExpected : ""}`,
+      sub: closedToday ? "attività chiusa" : stats.sanitExpected ? t("sanificazioni previste") : t("interventi"),
       tone: "from-sky-500 to-cyan-500",
     },
     {
@@ -322,7 +328,7 @@ export default function Dashboard() {
       sub: stats.ncOpen ? t("da risolvere") : t("nessuna aperta"),
       tone: stats.ncOpen ? "from-orange-500 to-rose-500" : "from-emerald-500 to-teal-500",
     },
-  ], [stats, t]);
+  ], [stats, t, !!closedToday]);
 
   return (
     <>
@@ -350,7 +356,17 @@ export default function Dashboard() {
         </Card>
       </Link>
 
-      {stats.missingToday && (
+      {closedToday && (
+        <Card role="status" className="p-4 mb-6 border-border bg-muted/50 flex items-start gap-3">
+          <CalendarOff className="text-muted-foreground shrink-0 mt-0.5" />
+          <div className="text-sm">
+            <div className="font-semibold text-foreground">{closedBannerText(closedToday)}</div>
+            <p className="text-muted-foreground">Oggi temperature e sanificazioni non sono dovute.</p>
+          </div>
+        </Card>
+      )}
+
+      {stats.missingToday && !closedToday && (
         <Card className="p-4 mb-6 border-warning/40 bg-warning/5 flex items-start gap-3">
           <AlertTriangle className="text-warning shrink-0 mt-0.5" />
           <div className="text-sm">
@@ -360,7 +376,7 @@ export default function Dashboard() {
         </Card>
       )}
 
-      {overdue.length > 0 && (
+      {overdue.length > 0 && !closedToday && (
         <Card className="p-4 mb-6 border-destructive/40 bg-destructive/5">
           <div className="flex items-start gap-3 mb-3">
             <AlertTriangle className="text-destructive shrink-0 mt-0.5" />

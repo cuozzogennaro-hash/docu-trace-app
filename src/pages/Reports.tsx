@@ -15,6 +15,9 @@ import { FileText, Thermometer, Sparkles, Factory, Package, Loader2, FileDown, S
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import HaccpDeclarationCard from "@/components/reports/HaccpDeclarationCard";
+import { loadClosures } from "@/hooks/useClosures";
+import { closedDaysWithoutRecords, closedPdfNote, type ClosureData } from "@/lib/closures";
+import { romeToday } from "@/lib/backfillWindow";
 
 type ReportKey =
   | "temperatures"
@@ -382,13 +385,13 @@ export default function Reports() {
         const min = r.assets?.target_temp_min;
         const max = r.assets?.target_temp_max;
         const t = Number(r.temperature);
-        let esito = r.__outOfService ? "FUORI SERVIZIO" : "—";
+        let esito = r.__outOfService ? "FUORI SERVIZIO" : r.__closed ? "CHIUSO" : "—";
         if (!r.__outOfService && min != null && max != null) esito = t >= Number(min) && t <= Number(max) ? "OK" : "FUORI RANGE";
         return [
           formatDate(r.event_date),
           r.assets?.name ?? "—",
           min != null && max != null ? `${min} / ${max}` : "—",
-          r.__outOfService || isNaN(t) ? "—" : t.toFixed(1),
+          r.__outOfService || r.__closed || isNaN(t) ? "—" : t.toFixed(1),
           esito,
           r.operator ?? "—",
           r.notes ?? "",
@@ -405,6 +408,11 @@ export default function Reports() {
           data.cell.styles.textColor = [185, 28, 28];
           data.cell.styles.fontStyle = "bold";
           data.cell.styles.fillColor = [254, 242, 242];
+        }
+        if (data.section === "body" && rows[data.row.index]?.__closed) {
+          data.cell.styles.textColor = [90, 90, 90];
+          data.cell.styles.fontStyle = "italic";
+          data.cell.styles.fillColor = [243, 244, 246];
         }
       },
     });
@@ -428,6 +436,11 @@ export default function Reports() {
           data.cell.styles.textColor = [185, 28, 28];
           data.cell.styles.fontStyle = "bold";
           data.cell.styles.fillColor = [254, 242, 242];
+        }
+        if (data.section === "body" && rows[data.row.index]?.__closed) {
+          data.cell.styles.textColor = [90, 90, 90];
+          data.cell.styles.fontStyle = "italic";
+          data.cell.styles.fillColor = [243, 244, 246];
         }
       },
     });
@@ -739,6 +752,24 @@ export default function Reports() {
       operator: "—",
       notes: `Sanificazione sospesa (${oosPeriodLabel(r, start, end)}) — NC: ${r.title ?? "Non conformità"}`,
     })));
+    return [...rows, ...synthetic].sort((a, b) => String(a.__sortDate ?? a.event_date).localeCompare(String(b.__sortDate ?? b.event_date)));
+  }
+
+  // Giorni di chiusura senza registrazioni: riga esplicita, così non sembrano buchi nel registro.
+  // Non crea alcuna registrazione: sono righe solo del PDF.
+  function withClosedDayRows(rows: any[], realRows: any[], start: string, end: string, closures: ClosureData) {
+    const days = closedDaysWithoutRecords(start, end, realRows.map((r) => String(r.event_date).slice(0, 10)), closures, romeToday());
+    if (!days.length) return rows;
+    const synthetic = days.map(({ date, closure }) => ({
+      __closed: true,
+      __sortDate: date,
+      event_date: date,
+      assets: { name: "—" },
+      temperature: null,
+      product_used: "—",
+      operator: "—",
+      notes: closedPdfNote(closure),
+    }));
     return [...rows, ...synthetic].sort((a, b) => String(a.__sortDate ?? a.event_date).localeCompare(String(b.__sortDate ?? b.event_date)));
   }
 
@@ -1192,8 +1223,9 @@ export default function Reports() {
         aslIncludeAnagrafiche ? fetchSuppliersList() : Promise.resolve([]),
         fetchOutOfServiceAssets(start, end),
       ]);
-      const tempsWithOos = withOutOfServiceTemperatureRows(temps, oosAssets, start, end);
-      const sanitWithOos = withOutOfServiceSanitationRows(sanit, oosAssets, start, end);
+      const closures = (await loadClosures({ userId: user.id })).data;
+      const tempsWithOos = withClosedDayRows(withOutOfServiceTemperatureRows(temps, oosAssets, start, end), temps, start, end, closures);
+      const sanitWithOos = withClosedDayRows(withOutOfServiceSanitationRows(sanit, oosAssets, start, end), sanit, start, end, closures);
 
       // Switch to landscape for tables, keep cover/index/signature portrait? Mix is awkward.
       // To keep it simple: from here on we add landscape pages by re-creating sections with addPage({orientation}).
@@ -1419,9 +1451,9 @@ export default function Reports() {
       };
 
       if (kind === "temperatures") {
-        await addSection("Registro temperature", async () => withOutOfServiceTemperatureRows(await fetchTemperatures(start, end), oosAssets, start, end), tempTable, false, true);
+        await addSection("Registro temperature", async () => { const real = await fetchTemperatures(start, end); return withClosedDayRows(withOutOfServiceTemperatureRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, tempTable, false, true);
       } else if (kind === "sanitations") {
-        await addSection("Registro sanificazioni", async () => withOutOfServiceSanitationRows(await fetchSanitations(start, end), oosAssets, start, end), sanitTable, false, true);
+        await addSection("Registro sanificazioni", async () => { const real = await fetchSanitations(start, end); return withClosedDayRows(withOutOfServiceSanitationRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, sanitTable, false, true);
       } else if (kind === "production") {
         await addSection("Registro produzioni", () => fetchProduction(start, end), productionTable);
       } else if (kind === "incoming") {
@@ -1440,8 +1472,8 @@ export default function Reports() {
         await addSection("Registro controllo olio frittura", () => fetchOilChecks(start, end), oilTable, true);
         await addSection("Registro preparazioni / mise en place", () => fetchPreparations(start, end), preparationsTable, true);
       } else if (kind === "full") {
-        await addSection("Registro temperature", async () => withOutOfServiceTemperatureRows(await fetchTemperatures(start, end), oosAssets, start, end), tempTable, false, true);
-        await addSection("Registro sanificazioni", async () => withOutOfServiceSanitationRows(await fetchSanitations(start, end), oosAssets, start, end), sanitTable, true, true);
+        await addSection("Registro temperature", async () => { const real = await fetchTemperatures(start, end); return withClosedDayRows(withOutOfServiceTemperatureRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, tempTable, false, true);
+        await addSection("Registro sanificazioni", async () => { const real = await fetchSanitations(start, end); return withClosedDayRows(withOutOfServiceSanitationRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, sanitTable, true, true);
         await addSection("Registro produzioni", () => fetchProduction(start, end), productionTable, true);
         await addSection("Registro ingresso merci", () => fetchIncoming(start, end), incomingTable, true);
         await addSection("Registro abbattimenti", () => fetchBlastChillings(start, end), blastTable, true);

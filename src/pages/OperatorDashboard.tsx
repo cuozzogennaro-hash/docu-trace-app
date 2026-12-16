@@ -10,6 +10,10 @@ import { toast } from "sonner";
 import { Sparkles, Thermometer, CheckCircle2, Loader2, Building2, Package } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useClosures } from "@/hooks/useClosures";
+import { getClosure } from "@/lib/closures";
+import { romeToday } from "@/lib/backfillWindow";
+import ClosedDayBanner from "@/components/ClosedDayBanner";
 
 type Asset = { id: string; name: string; asset_type: string; cleaning_product: string | null; target_temp_min: number | null; target_temp_max: number | null };
 type Assignment = {
@@ -32,6 +36,9 @@ export default function OperatorDashboard() {
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [tempInputs, setTempInputs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // Giorno di chiusura: i compiti non sono dovuti, ma restano registrabili
+  const { data: closures } = useClosures();
+  const closedToday = getClosure(romeToday(), closures);
 
   async function load() {
     if (!operator) return;
@@ -116,11 +123,13 @@ export default function OperatorDashboard() {
       )}
       <PageHeader
         title={t("Ciao, {{name}}", { name: operator.name })}
-        subtitle={remaining === 0 ? t("Tutti i compiti di oggi completati 🎉") : t("{{n}} compiti da completare", { n: remaining })}
+        subtitle={closedToday ? "Attività chiusa oggi: nessun compito dovuto" : remaining === 0 ? t("Tutti i compiti di oggi completati 🎉") : t("{{n}} compiti da completare", { n: remaining })}
         action={
           <Button variant="ghost" onClick={signOut}>{t("Esci")}</Button>
         }
       />
+
+      <ClosedDayBanner closure={closedToday} className="mb-6" />
 
       {operator.is_admin && (
         <Link to="/ingresso" className="block mb-6">

@@ -13,13 +13,20 @@ import LabelRulesTab from "@/components/settings/LabelRulesTab";
 import AllergensTab from "@/components/settings/AllergensTab";
 import ActivityProfileTab from "@/components/settings/ActivityProfileTab";
 import StoresTab from "@/components/settings/StoresTab";
-import { Building2, Users, Wrench, Leaf, FlaskConical, Tag, Building, Repeat, BookOpen, AlertTriangle, Briefcase, Store } from "lucide-react";
+import ClosuresTab from "@/components/settings/ClosuresTab";
+import { useAuth } from "@/hooks/useAuth";
+import { useOperatorSession } from "@/hooks/useOperatorSession";
+import { Building2, Users, Wrench, Leaf, FlaskConical, Tag, Building, Repeat, BookOpen, AlertTriangle, Briefcase, Store, CalendarOff } from "lucide-react";
 
 export default function Settings() {
   const [sp, setSp] = useSearchParams();
   const { t } = useTranslation();
+  // Giorni di chiusura: solo titolare, senza operatore attivo
+  const { session } = useAuth();
+  const { operator } = useOperatorSession();
+  const isOwner = !!session && !operator;
   const tabMap: Record<string, string> = {
-    azienda: "company", profilo: "profile", punti_vendita: "stores", reparti: "departments", operatori: "operators", attrezzature: "assets",
+    azienda: "company", profilo: "profile", punti_vendita: "stores", chiusure: "closures", reparti: "departments", operatori: "operators", attrezzature: "assets",
     aromi: "aromi", additivi: "additivi", allergeni: "allergeni", ricorrenti: "recurring",
     etichette: "etichette", logiche: "logiche",
   };
@@ -33,6 +40,7 @@ export default function Settings() {
           <TabsTrigger value="company" className="gap-1.5 text-xs sm:text-sm flex-1 min-w-[calc(33%-4px)] sm:min-w-0"><Building2 size={14} className="hidden sm:inline" /> {t("Azienda")}</TabsTrigger>
           <TabsTrigger value="profile" className="gap-1.5 text-xs sm:text-sm flex-1 min-w-[calc(33%-4px)] sm:min-w-0"><Briefcase size={14} className="hidden sm:inline" /> {t("Profilo")}</TabsTrigger>
           <TabsTrigger value="stores" className="gap-1.5 text-xs sm:text-sm flex-1 min-w-[calc(33%-4px)] sm:min-w-0"><Store size={14} className="hidden sm:inline" /> {t("Punti Vendita")}</TabsTrigger>
+          {isOwner && <TabsTrigger value="closures" className="gap-1.5 text-xs sm:text-sm flex-1 min-w-[calc(33%-4px)] sm:min-w-0"><CalendarOff size={14} className="hidden sm:inline" /> {t("Chiusure")}</TabsTrigger>}
           <TabsTrigger value="departments" className="gap-1.5 text-xs sm:text-sm flex-1 min-w-[calc(33%-4px)] sm:min-w-0"><Building size={14} className="hidden sm:inline" /> {t("Reparti")}</TabsTrigger>
           <TabsTrigger value="operators" className="gap-1.5 text-xs sm:text-sm flex-1 min-w-[calc(33%-4px)] sm:min-w-0"><Users size={14} className="hidden sm:inline" /> {t("Operatori")}</TabsTrigger>
           <TabsTrigger value="assets" className="gap-1.5 text-xs sm:text-sm flex-1 min-w-[calc(33%-4px)] sm:min-w-0"><Wrench size={14} className="hidden sm:inline" /> {t("Attrezz.")}</TabsTrigger>
@@ -46,6 +54,7 @@ export default function Settings() {
         <TabsContent value="company"><CompanyTab /></TabsContent>
         <TabsContent value="profile"><ActivityProfileTab /></TabsContent>
         <TabsContent value="stores"><StoresTab /></TabsContent>
+        <TabsContent value="closures"><ClosuresTab /></TabsContent>
         <TabsContent value="departments"><DepartmentsTab /></TabsContent>
         <TabsContent value="operators"><OperatorsTab /></TabsContent>
         <TabsContent value="assets"><AssetsTab /></TabsContent>
