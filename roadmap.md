@@ -1,1 +1,2 @@
 - [ ] Prima campagna pubblicitaria (brief → ricerca → canale → creatività → lancio)
+- [ ] Promemoria push nei giorni di chiusura: attivare la funzione pronta in drizzle/pending/check-overdue-tasks e aggiungere la riga in Impostazioni > Chiusure (in attesa dell'ok del titolare)
