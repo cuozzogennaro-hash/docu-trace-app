@@ -20,33 +20,32 @@ export type ClosureSplit<T> = {
   open: T[];
   /** Azienda chiusa oggi: nessun promemoria, nessuna traccia da recuperare. */
   suppressed: T[];
-  /** Controllo non riuscito: per prudenza si salta questa esecuzione e si riprova alla prossima. */
-  unknown: T[];
 };
 
 /**
  * Divide i promemoria per azienda aperta/chiusa nella data indicata.
- * isClosed viene chiamata una sola volta per azienda; se fallisce, i promemoria
- * di quell'azienda finiscono in "unknown" (non inviati in questa esecuzione).
+ * isClosed viene chiamata una sola volta per azienda; se il controllo fallisce
+ * (errore, non risposta "aperta"), l'errore viene registrato e i promemoria di
+ * quell'azienda proseguono come senza chiusure ("open"). Solo una risposta
+ * esplicita true li sopprime.
  */
 export async function splitByClosure<T extends { user_id: string }>(
   tasks: T[],
   date: string,
   isClosed: (userId: string, date: string) => Promise<boolean>,
 ): Promise<ClosureSplit<T>> {
-  const state = new Map<string, "open" | "closed" | "unknown">();
+  const state = new Map<string, "open" | "closed">();
   for (const userId of new Set(tasks.map((t) => t.user_id))) {
     try {
       state.set(userId, (await isClosed(userId, date)) === true ? "closed" : "open");
     } catch (err) {
-      console.error("Closure check failed, reminders skipped for this run:", userId, (err as Error)?.message ?? err);
-      state.set(userId, "unknown");
+      console.error("Closure check failed, reminders sent anyway:", userId, (err as Error)?.message ?? err);
+      state.set(userId, "open");
     }
   }
-  const out: ClosureSplit<T> = { open: [], suppressed: [], unknown: [] };
+  const out: ClosureSplit<T> = { open: [], suppressed: [] };
   for (const t of tasks) {
-    const s = state.get(t.user_id);
-    (s === "closed" ? out.suppressed : s === "unknown" ? out.unknown : out.open).push(t);
+    (state.get(t.user_id) === "closed" ? out.suppressed : out.open).push(t);
   }
   return out;
 }

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { romeToday, splitByClosure } from "./closedDay.ts";
 
 type TaskAssignment = {
   id: string;
@@ -183,9 +184,20 @@ Deno.serve(async (req) => {
       });
     }
 
+    // Giorni di chiusura e ferie: controllo fatto qui, al momento dell'invio, con la
+    // stessa regola del database (public.is_closed_day). Azienda chiusa oggi = nessun promemoria.
+    const closure = await splitByClosure(allTasks as TaskAssignment[], romeToday(now), async (userId, date) => {
+      const { data, error } = await supabase.rpc("is_closed_day", { p_user_id: userId, p_date: date });
+      if (error) throw new Error(error.message);
+      return data === true;
+    });
+    if (closure.suppressed.length > 0) {
+      console.log(`Closed day: ${closure.suppressed.length} reminders suppressed`);
+    }
+
     // For each task, check if it was already completed in the current period
     const overdueTasks: TaskAssignment[] = [];
-    for (const task of allTasks as TaskAssignment[]) {
+    for (const task of closure.open) {
       const periodStart = getPeriodStart(task.frequency);
 
       let completed = false;

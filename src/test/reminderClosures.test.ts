@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-// Codice esatto che verrà copiato nella funzione dei promemoria (non ancora attiva).
-import { romeToday as jobToday, splitByClosure } from "../../drizzle/pending/check-overdue-tasks/closedDay";
+// Codice esatto usato dalla funzione dei promemoria attiva.
+import { romeToday as jobToday, splitByClosure } from "../../supabase/functions/check-overdue-tasks/closedDay";
 import { getClosure, type ClosureData } from "@/lib/closures";
 import { getEntryState, romeToday } from "@/lib/backfillWindow";
 
@@ -82,7 +82,6 @@ describe("promemoria nei giorni di chiusura", () => {
     const r = await splitByClosure([temp, sanit, other], SAT, checker({ A: sundayClosed }));
     expect(r.open).toEqual([temp, sanit, other]);
     expect(r.suppressed).toEqual([]);
-    expect(r.unknown).toEqual([]);
   });
 
   it("vale per singola azienda: una chiusa non silenzia le altre", async () => {
@@ -91,16 +90,21 @@ describe("promemoria nei giorni di chiusura", () => {
     expect(r.open).toEqual([other]);
   });
 
-  it("un controllo per azienda; se fallisce si salta l'esecuzione senza inviare", async () => {
+  it("un controllo per azienda; se fallisce i promemoria partono comunque e le altre aziende restano invariate", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const isClosed = vi.fn(async (userId: string) => {
       if (userId === "A") throw new Error("db");
-      return false;
+      return userId === "C";
     });
-    const r = await splitByClosure([temp, sanit, other], SUN, isClosed);
-    expect(isClosed).toHaveBeenCalledTimes(2);
-    expect(r.unknown).toEqual([temp, sanit]);
-    expect(r.open).toEqual([other]);
+    const closedOther: Task = { id: "t5", user_id: "C", task_type: "temperature", frequency: "daily" };
+    const r = await splitByClosure([temp, sanit, other, closedOther], SUN, isClosed);
+    expect(isClosed).toHaveBeenCalledTimes(3);
+    // A: controllo fallito -> promemoria inviati e errore registrato
+    expect(r.open).toEqual([temp, sanit, other]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    // C: chiusa davvero -> resta soppressa, l'errore di A non la tocca
+    expect(r.suppressed).toEqual([closedOther]);
+    expect(r).not.toHaveProperty("unknown");
     spy.mockRestore();
   });
 

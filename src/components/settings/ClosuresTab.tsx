@@ -124,6 +124,9 @@ export default function ClosuresTab() {
           viene creata in automatico e resta sempre possibile inserirne una a mano. Le chiusure si pianificano
           da oggi in avanti: non si possono dichiarare chiusi giorni già passati.
         </p>
+        <p className="text-sm text-muted-foreground mt-2">
+          Nei giorni di chiusura non ricevi promemoria per temperature e sanificazioni
+        </p>
       </div>
 
       {status === "loading" && (
