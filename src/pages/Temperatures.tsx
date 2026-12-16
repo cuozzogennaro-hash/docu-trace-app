@@ -7,7 +7,6 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { formatExpectedRange } from "@/lib/temperatureRange";
 import { Thermometer, ShieldCheck, AlertTriangle, XCircle, Wrench, PowerOff } from "lucide-react";
@@ -15,6 +14,7 @@ import AssetServiceDialog, { reactivateAsset } from "@/components/AssetServiceDi
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
 import { romeToday, getEntryState, entryNotice } from "@/lib/backfillWindow";
+import { parseTemperatureEntries, OWNER_OPERATOR_NAME } from "@/lib/bulkEntry";
 
 function periodBounds(eventDate: string) {
   const ed = new Date(eventDate + "T00:00:00");
@@ -36,14 +36,17 @@ export default function Temperatures() {
   );
   const tempAssets = tempAssetsAll.filter((a: any) => !a.out_of_service);
   const outOfServiceAssets = tempAssetsAll.filter((a: any) => a.out_of_service);
-  const [assetId, setAssetId] = useState("");
   const [eventDate, setEventDate] = useState(romeToday());
   // Recupero registrazioni mancanti: solo titolare (sessione senza operatore attivo)
   const { session } = useAuth();
   const { operator: sessionOperator } = useOperatorSession();
-  const entry = getEntryState(eventDate, { isOwner: !!session && !sessionOperator });
+  const isOwner = !!session && !sessionOperator;
+  const entry = getEntryState(eventDate, { isOwner });
   const notice = entryNotice(eventDate, entry);
-  const [temperature, setTemperature] = useState("");
+  // Valori digitati, per attrezzatura: si compila tutta la pagina e si conferma una volta
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const filledCount = parseTemperatureEntries(values).entries.length;
   const [rows, setRows] = useState<any[]>([]);
   const [periodRows, setPeriodRows] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
@@ -104,23 +107,35 @@ export default function Temperatures() {
 
   function handleSave() {
     if (entry.mode === "readonly") return toast.error(notice ?? "Sola lettura");
-    if (!assetId || !temperature) return toast.error("Asset e temperatura obbligatori");
+    const { entries, invalid } = parseTemperatureEntries(values);
+    if (invalid.length) return toast.error("Controlla i valori inseriti: una temperatura non è valida");
+    if (!entries.length) return toast.error("Inserisci almeno una temperatura");
+    // Il titolare registra direttamente, senza identificarsi
+    if (isOwner) return saveAll({ id: null, name: OWNER_OPERATOR_NAME });
     setPinOpen(true);
   }
 
-  async function saveWithOperator(op: { id: string; name: string }) {
+  async function saveAll(op: { id: string | null; name: string }) {
+    const { entries } = parseTemperatureEntries(values);
+    if (!entries.length || busy) return;
+    setBusy(true);
     const { data: { user } } = await supabase.auth.getUser();
-    const { error } = await supabase.from("temperatures").insert({
-      user_id: user!.id,
-      asset_id: assetId,
-      event_date: eventDate,
-      temperature: Number(temperature),
-      operator: op.name,
-      operator_id: op.id,
-    });
+    const { error } = await supabase.from("temperatures").insert(
+      entries.map((e) => ({
+        user_id: user!.id,
+        asset_id: e.assetId,
+        event_date: eventDate,
+        temperature: e.temperature,
+        operator: op.name,
+        operator_id: op.id,
+      })),
+    );
+    setBusy(false);
     if (error) return toast.error(error.message);
-    toast.success(`Registrato da ${op.name}`);
-    setTemperature("");
+    toast.success(
+      entries.length === 1 ? "1 rilevazione registrata" : `${entries.length} rilevazioni registrate`,
+    );
+    setValues({});
     load();
   }
 
@@ -132,24 +147,9 @@ export default function Temperatures() {
         action={<AssetManager onChange={refresh} />}
       />
       <Card className="p-5 shadow-soft mb-6">
-        <div className="grid lg:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label>Asset</Label>
-            <Select value={assetId} onValueChange={setAssetId}>
-              <SelectTrigger><SelectValue placeholder="Seleziona frigo/attrezzatura" /></SelectTrigger>
-              <SelectContent>
-                {tempAssets.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Data</Label>
-            <Input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label>Temperatura °C</Label>
-            <Input type="number" step="0.1" inputMode="decimal" value={temperature} onChange={(e) => setTemperature(e.target.value)} />
-          </div>
+        <div className="space-y-2 max-w-xs">
+          <Label htmlFor="temp-date">Data</Label>
+          <Input id="temp-date" type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
         </div>
         {notice && (
           <div
@@ -166,16 +166,45 @@ export default function Temperatures() {
             </Button>
           </div>
         )}
-        <Button onClick={handleSave} disabled={entry.mode === "readonly"} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
-          <ShieldCheck size={16} /> Identifica e registra
+        {tempAssets.length > 0 && (
+          <div className="mt-4 divide-y divide-border rounded-lg border border-border">
+            {tempAssets.map((a: any) => {
+              const done = rows.find((r) => r.asset_id === a.id);
+              const range = formatExpectedRange(a.target_temp_min, a.target_temp_max);
+              return (
+                <div key={a.id} className="flex items-center justify-between gap-3 p-3">
+                  <div className="min-w-0">
+                    <div className="font-medium break-words">{a.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {[range, done ? `Già registrata: ${done.temperature}°C` : null].filter(Boolean).join(" • ")}
+                    </div>
+                  </div>
+                  <Input
+                    aria-label={`Temperatura ${a.name}`}
+                    type="number"
+                    step="0.1"
+                    inputMode="decimal"
+                    placeholder="°C"
+                    className="w-24 shrink-0 text-right"
+                    disabled={entry.mode === "readonly"}
+                    value={values[a.id] ?? ""}
+                    onChange={(e) => setValues((v) => ({ ...v, [a.id]: e.target.value }))}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <Button onClick={handleSave} disabled={busy || entry.mode === "readonly" || filledCount === 0} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
+          <ShieldCheck size={16} /> {filledCount > 0 ? `Registra tutte (${filledCount})` : "Registra tutte"}
         </Button>
       </Card>
 
       <OperatorPinDialog
         open={pinOpen}
         onOpenChange={setPinOpen}
-        onConfirm={saveWithOperator}
-        title="Chi sta registrando questa temperatura?"
+        onConfirm={saveAll}
+        title="Chi sta registrando queste temperature?"
       />
 
       <div className="space-y-2">

@@ -7,13 +7,14 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Sparkles, ShieldCheck, CheckCircle2, AlertTriangle, XCircle, PowerOff } from "lucide-react";
 import AssetServiceDialog, { reactivateAsset } from "@/components/AssetServiceDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
 import { romeToday, getEntryState, entryNotice } from "@/lib/backfillWindow";
+import { OWNER_OPERATOR_NAME } from "@/lib/bulkEntry";
 
 function periodBounds(eventDate: string) {
   const ed = new Date(eventDate + "T00:00:00");
@@ -28,14 +29,19 @@ function periodBounds(eventDate: string) {
 
 export default function Sanitations() {
   const { assets, refresh } = useAssets();
-  const [assetId, setAssetId] = useState("");
   const [eventDate, setEventDate] = useState(romeToday());
   // Recupero registrazioni mancanti: solo titolare (sessione senza operatore attivo)
   const { session } = useAuth();
   const { operator: sessionOperator } = useOperatorSession();
-  const entry = getEntryState(eventDate, { isOwner: !!session && !sessionOperator });
+  const isOwner = !!session && !sessionOperator;
+  const entry = getEntryState(eventDate, { isOwner });
   const notice = entryNotice(eventDate, entry);
-  const [productUsed, setProductUsed] = useState("");
+  // Attrezzature spuntate e prodotto usato per ciascuna: si conferma una volta sola
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [products, setProducts] = useState<Record<string, string>>({});
+  const activeAssetsForm = assets.filter((a: any) => !a.out_of_service);
+  const selectedIds = activeAssetsForm.filter((a) => checked[a.id]).map((a) => a.id);
+  const productFor = (a: any) => products[a.id] ?? a.cleaning_product ?? "";
   const [rows, setRows] = useState<any[]>([]);
   const [periodRows, setPeriodRows] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
@@ -96,25 +102,34 @@ export default function Sanitations() {
 
   function handleSave() {
     if (entry.mode === "readonly") return toast.error(notice ?? "Sola lettura");
-    if (!assetId) return toast.error("Seleziona un asset");
+    if (!selectedIds.length) return toast.error("Seleziona almeno un'attrezzatura");
+    // Il titolare registra direttamente, senza identificarsi
+    if (isOwner) return saveAll({ id: null, name: OWNER_OPERATOR_NAME });
     setPinOpen(true);
   }
 
-  async function saveWithOperator(op: { id: string; name: string }) {
+  async function saveAll(op: { id: string | null; name: string }) {
+    const toSave = activeAssetsForm.filter((a) => checked[a.id]);
+    if (!toSave.length || busy) return;
     setBusy(true);
     const { data: { user } } = await supabase.auth.getUser();
-    const { error } = await supabase.from("sanitations").insert({
-      user_id: user!.id,
-      asset_id: assetId,
-      event_date: eventDate,
-      operator: op.name,
-      operator_id: op.id,
-      product_used: productUsed,
-    });
+    const { error } = await supabase.from("sanitations").insert(
+      toSave.map((a) => ({
+        user_id: user!.id,
+        asset_id: a.id,
+        event_date: eventDate,
+        operator: op.name,
+        operator_id: op.id,
+        product_used: productFor(a),
+      })),
+    );
     setBusy(false);
     if (error) return toast.error(error.message);
-    toast.success(`Registrato da ${op.name}`);
-    setProductUsed("");
+    toast.success(
+      toSave.length === 1 ? "1 sanificazione registrata" : `${toSave.length} sanificazioni registrate`,
+    );
+    setChecked({});
+    setProducts({});
     load();
   }
 
@@ -126,24 +141,9 @@ export default function Sanitations() {
         action={<AssetManager onChange={refresh} />}
       />
       <Card className="p-5 shadow-soft mb-6">
-        <div className="grid lg:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label>Asset</Label>
-            <Select value={assetId} onValueChange={setAssetId}>
-              <SelectTrigger><SelectValue placeholder="Seleziona attrezzatura" /></SelectTrigger>
-              <SelectContent>
-                {assets.filter((a: any) => !a.out_of_service).map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Data</Label>
-            <Input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
-          </div>
-          <div className="space-y-2 lg:col-span-2">
-            <Label>Prodotto usato</Label>
-            <Input value={productUsed} onChange={(e) => setProductUsed(e.target.value)} placeholder="Detergente/sanificante" />
-          </div>
+        <div className="space-y-2 max-w-xs">
+          <Label htmlFor="san-date">Data</Label>
+          <Input id="san-date" type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
         </div>
         {notice && (
           <div
@@ -160,16 +160,65 @@ export default function Sanitations() {
             </Button>
           </div>
         )}
-        <Button onClick={handleSave} disabled={busy || entry.mode === "readonly"} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
-          <ShieldCheck size={16} /> Identifica e registra
+        {activeAssetsForm.length > 0 && (
+          <>
+            <div className="mt-4 flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={entry.mode === "readonly"}
+                onClick={() =>
+                  setChecked(
+                    selectedIds.length === activeAssetsForm.length
+                      ? {}
+                      : Object.fromEntries(activeAssetsForm.map((a) => [a.id, true])),
+                  )
+                }
+              >
+                {selectedIds.length === activeAssetsForm.length ? "Deseleziona tutte" : "Seleziona tutte"}
+              </Button>
+            </div>
+            <div className="mt-2 divide-y divide-border rounded-lg border border-border">
+              {activeAssetsForm.map((a: any) => {
+                const done = rows.some((r) => r.asset_id === a.id);
+                return (
+                  <div key={a.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <label className="flex min-w-0 items-center gap-3">
+                      <Checkbox
+                        checked={!!checked[a.id]}
+                        disabled={entry.mode === "readonly"}
+                        onCheckedChange={(v) => setChecked((c) => ({ ...c, [a.id]: v === true }))}
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium break-words">{a.name}</span>
+                        {done && <span className="block text-xs text-muted-foreground">Già registrata</span>}
+                      </span>
+                    </label>
+                    <Input
+                      aria-label={`Prodotto usato ${a.name}`}
+                      className="sm:w-64 sm:shrink-0"
+                      placeholder="Detergente/sanificante"
+                      disabled={entry.mode === "readonly"}
+                      value={productFor(a)}
+                      onChange={(e) => setProducts((p) => ({ ...p, [a.id]: e.target.value }))}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+        <Button onClick={handleSave} disabled={busy || entry.mode === "readonly" || selectedIds.length === 0} className="mt-5 w-full lg:w-auto bg-gradient-primary gap-2">
+          <ShieldCheck size={16} /> {selectedIds.length > 0 ? `Registra tutte (${selectedIds.length})` : "Registra tutte"}
         </Button>
       </Card>
 
       <OperatorPinDialog
         open={pinOpen}
         onOpenChange={setPinOpen}
-        onConfirm={saveWithOperator}
-        title="Chi sta registrando questa sanificazione?"
+        onConfirm={saveAll}
+        title="Chi sta registrando queste sanificazioni?"
       />
 
       <div className="space-y-2">
