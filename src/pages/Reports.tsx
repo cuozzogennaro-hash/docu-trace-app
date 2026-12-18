@@ -21,6 +21,7 @@ import { romeToday } from "@/lib/backfillWindow";
 import { getTemperatureOutcome } from "@/lib/temperatureRange";
 import { fetchAllPages, readError } from "@/lib/fetchAllPages";
 import { attachAssets, type AssetInfo } from "@/lib/attachAssets";
+import { groupSuppliers, type SupplierGrouping } from "@/lib/supplierNames";
 
 type ReportKey =
   | "temperatures"
@@ -639,15 +640,6 @@ export default function Reports() {
       .order("id", { ascending: true }));
     return await attachDepartments(data);
   }
-  async function fetchSuppliersList() {
-    const data = await fetchAllPages<any>("Elenco fornitori", () => supabase
-      .from("suppliers")
-      .select("name, vat")
-      .eq("user_id", user!.id)
-      .order("name")
-      .order("id", { ascending: true }));
-    return data;
-  }
   async function fetchNonConformities(start: string, end: string) {
     const data = await fetchAllPages<any>("Non conformità", () => supabase
       .from("non_conformities")
@@ -989,11 +981,20 @@ export default function Reports() {
     });
   }
 
-  function suppliersTable(doc: jsPDF, rows: any[]) {
+  // Fornitori ricavati dagli ingressi merce del periodo (nome scritto nell'ingresso).
+  function periodSuppliersTable(doc: jsPDF, grouping: SupplierGrouping) {
+    const body: any[] = grouping.suppliers.map((s) => [s.name, String(s.total), formatDate(s.last_date)]);
+    if (grouping.withoutSupplier > 0) {
+      body.push([{
+        content: `Ingressi senza fornitore indicato: ${grouping.withoutSupplier}`,
+        colSpan: 3,
+        styles: { fontStyle: "italic", textColor: 90 },
+      }]);
+    }
     autoTable(doc, {
       startY: 36,
-      head: [["Fornitore", "P.IVA"]],
-      body: rows.map((r) => [r.name ?? "—", r.vat ?? "—"]),
+      head: [["Fornitore", "Ingressi nel periodo", "Ultimo ingresso"]],
+      body,
       styles: { fontSize: 9, cellPadding: 2.5 },
       headStyles: { fillColor: [60, 60, 80], textColor: 255 },
     });
@@ -1248,7 +1249,7 @@ export default function Reports() {
       drawAslCover(doc, label, logo);
 
       // ---- Fetch all data ----
-      const [temps, sanit, prods, inc, blast, hold, oils, preps, ncs, operatorsRows, assetsRows, suppliersRows, oosAssets] = await Promise.all([
+      const [temps, sanit, prods, inc, blast, hold, oils, preps, ncs, operatorsRows, assetsRows, oosAssets] = await Promise.all([
         fetchTemperatures(start, end),
         fetchSanitations(start, end),
         fetchProduction(start, end),
@@ -1260,7 +1261,6 @@ export default function Reports() {
         fetchNonConformities(start, end),
         aslIncludeAnagrafiche ? fetchOperatorsList() : Promise.resolve([]),
         aslIncludeAnagrafiche ? fetchAssetsList() : Promise.resolve([]),
-        aslIncludeAnagrafiche ? fetchSuppliersList() : Promise.resolve([]),
         fetchOutOfServiceAssets(start, end),
       ]);
       const closures = await reportClosures();
@@ -1292,11 +1292,21 @@ export default function Reports() {
           },
         });
         sections.push({
-          title: "Fornitori",
+          title: "Fornitori del periodo",
           render: () => {
-            drawHeader(doc, "Elenco fornitori", label, logo);
-            if (suppliersRows.length === 0) emptyMsg(doc, "Nessun fornitore registrato.");
-            else suppliersTable(doc, suppliersRows);
+            drawHeader(doc, "Fornitori del periodo", label, logo);
+            const grouping = groupSuppliers(inc);
+            if (grouping.suppliers.length > 0) {
+              periodSuppliersTable(doc, grouping);
+            } else {
+              emptyMsg(doc, "Nessun fornitore registrato.");
+              if (grouping.withoutSupplier > 0) {
+                doc.setFontSize(10);
+                doc.setTextColor(120);
+                doc.text(`Ingressi senza fornitore indicato: ${grouping.withoutSupplier}`, doc.internal.pageSize.getWidth() / 2, 58, { align: "center" });
+                doc.setTextColor(0);
+              }
+            }
           },
         });
       }

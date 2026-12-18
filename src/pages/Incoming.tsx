@@ -479,7 +479,7 @@ export default function Incoming() {
 
     if (isOperatorAdmin) {
       const rowsToInsert = validLines.map((l) => ({
-        supplier_name: supplierName,
+        supplier_name: supplierName.trim(),
         document_date: documentDate || new Date().toISOString().slice(0, 10),
         production_date: l.productionDate || null,
         document_number: documentNumber,
@@ -526,7 +526,7 @@ export default function Incoming() {
     }
     const inserts = validLines.map((l) => ({
       user_id: user!.id,
-      supplier_name: supplierName || null,
+      supplier_name: supplierName.trim() || null,
       document_date: documentDate || new Date().toISOString().slice(0, 10),
       production_date: l.productionDate || null,
       document_number: documentNumber || null,

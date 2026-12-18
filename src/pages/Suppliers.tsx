@@ -7,12 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Building2, Loader2, Package, Search } from "lucide-react";
 import { toast } from "sonner";
-
-type SupplierAgg = {
-  name: string;
-  last_date: string | null;
-  total: number;
-};
+import { fetchAllPages } from "@/lib/fetchAllPages";
+import { groupSuppliers, normalizeSupplierName, type SupplierGroup } from "@/lib/supplierNames";
 
 type MaterialRow = {
   id: string;
@@ -24,6 +20,8 @@ type MaterialRow = {
   quantity: string | null;
   expiry_date: string | null;
   category: string | null;
+  supplier_name: string | null;
+  created_at: string | null;
 };
 
 function fmtDate(d?: string | null) {
@@ -44,72 +42,46 @@ export default function Suppliers() {
   const selected = params.get("nome");
 
   const [loading, setLoading] = useState(true);
-  const [list, setList] = useState<SupplierAgg[]>([]);
+  const [rows, setRows] = useState<MaterialRow[]>([]);
   const [search, setSearch] = useState("");
 
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detail, setDetail] = useState<MaterialRow[]>([]);
-
+  // Lettura completa degli ingressi (a blocchi, oltre le 1000 righe per risposta).
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const { data, error } = await supabase
-        .from("raw_materials")
-        .select("supplier_name, document_date, created_at")
-        .order("document_date", { ascending: false, nullsFirst: false });
-      if (error) {
-        toast.error(error.message);
-        setLoading(false);
-        return;
+      try {
+        const data = await fetchAllPages<MaterialRow>("Elenco fornitori", () => supabase
+          .from("raw_materials")
+          .select("id, product_name, document_date, document_number, supplier_lot, internal_lot, quantity, expiry_date, category, supplier_name, created_at")
+          .order("document_date", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true }) as any);
+        setRows(data);
+      } catch {
+        toast.error("Lettura dei fornitori non riuscita. Riprova.");
+        setRows([]);
       }
-      const map = new Map<string, SupplierAgg>();
-      for (const r of data ?? []) {
-        const raw = (r as any).supplier_name?.toString().trim();
-        if (!raw) continue;
-        const key = raw;
-        const date = (r as any).document_date ?? null;
-        const existing = map.get(key);
-        if (!existing) {
-          map.set(key, { name: raw, last_date: date, total: 1 });
-        } else {
-          existing.total += 1;
-          if (date && (!existing.last_date || date > existing.last_date)) {
-            existing.last_date = date;
-          }
-        }
-      }
-      const arr = Array.from(map.values()).sort((a, b) => {
-        if (!a.last_date && !b.last_date) return a.name.localeCompare(b.name);
-        if (!a.last_date) return 1;
-        if (!b.last_date) return -1;
-        return b.last_date.localeCompare(a.last_date);
-      });
-      setList(arr);
       setLoading(false);
     })();
   }, []);
 
-  useEffect(() => {
-    if (!selected) {
-      setDetail([]);
-      return;
-    }
-    (async () => {
-      setDetailLoading(true);
-      const { data, error } = await supabase
-        .from("raw_materials")
-        .select(
-          "id, product_name, document_date, document_number, supplier_lot, internal_lot, quantity, expiry_date, category",
-        )
-        .eq("supplier_name", selected)
-        .order("document_date", { ascending: false, nullsFirst: false })
-        .order("created_at", { ascending: false })
-        .limit(500);
-      if (error) toast.error(error.message);
-      setDetail((data ?? []) as MaterialRow[]);
-      setDetailLoading(false);
-    })();
-  }, [selected]);
+  // Elenco raggruppato per nome normalizzato, dal più recente.
+  const list = useMemo<SupplierGroup[]>(() => {
+    return [...groupSuppliers(rows).suppliers].sort((a, b) => {
+      if (!a.last_date && !b.last_date) return a.name.localeCompare(b.name);
+      if (!a.last_date) return 1;
+      if (!b.last_date) return -1;
+      return b.last_date.localeCompare(a.last_date) || a.name.localeCompare(b.name);
+    });
+  }, [rows]);
+
+  // Dettaglio: tutti gli ingressi con lo stesso nome normalizzato (anche con spazi finali o maiuscole diverse).
+  const detailLoading = loading;
+  const detail = useMemo(() => {
+    const key = normalizeSupplierName(selected);
+    if (!key) return [];
+    return rows.filter((r) => normalizeSupplierName(r.supplier_name) === key);
+  }, [rows, selected]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -227,7 +199,7 @@ export default function Suppliers() {
         <div className="space-y-2">
           {filtered.map((s) => (
             <button
-              key={s.name}
+              key={s.key}
               type="button"
               onClick={() => setParams({ nome: s.name })}
               className="w-full text-left"

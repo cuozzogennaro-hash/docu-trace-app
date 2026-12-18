@@ -166,7 +166,7 @@ export default function RawMaterialDetail() {
     const payload: any = {
       user_id: user.id,
       product_name: material.product_name,
-      supplier_name: material.supplier_name || null,
+      supplier_name: material.supplier_name?.trim() || null,
       category: material.category || "materia_prima",
       department_id: material.department_id || null,
       quantity: material.quantity || null,
