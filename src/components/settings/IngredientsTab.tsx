@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogT
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { generateInternalLot } from "@/lib/lot";
+import { ensureSupplierFor } from "@/lib/supplierStore";
 
 type Item = {
   id: string;
@@ -82,9 +83,17 @@ export default function IngredientsTab({ category, title, subtitle }: Props) {
     if (!form.product_name.trim()) return toast.error("Nome obbligatorio");
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
+    // Fornitore: riusa quello in lista con lo stesso nome o lo aggiunge con il solo nome.
+    let supplier: { id: string; name: string } | null = null;
+    try {
+      supplier = await ensureSupplierFor(user.id, form.supplier_name);
+    } catch (e: any) {
+      return toast.error(`${e?.message ?? "Fornitore non salvato."} Il prodotto non è stato salvato.`);
+    }
     const payload: any = {
       product_name: form.product_name.trim(),
-      supplier_name: form.supplier_name.trim() || null,
+      supplier_id: supplier?.id ?? null,
+      supplier_name: supplier?.name ?? null,
       supplier_lot: form.supplier_lot.trim() || null,
       internal_lot: form.internal_lot,
       quantity: form.quantity.trim() || null,

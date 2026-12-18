@@ -2,4 +2,5 @@
 - [x] Promemoria push nei giorni di chiusura: funzione attivata (fail-open) e riga aggiunta in Impostazioni > Chiusure
 - [x] Report e pacchetto ASL: lettura completa dei registri oltre 1000 righe, errori di lettura mai silenziosi
 - [x] Fornitori (Fase 1): elenco del pacchetto ASL e pagina Fornitori ricavati dagli ingressi, nome ripulito al salvataggio
-- [ ] Fornitori (Fase 2): anagrafica collegata e riempimento ingressi esistenti — in attesa di ok del titolare (richiede migration)
+- [x] Fornitori (Fase 2): lista fornitori con scheda, collegamento automatico negli ingressi, sezione fornitori del pacchetto ASL dall'anagrafica (codice pronto in anteprima)
+- [ ] Fornitori (Fase 2): applicare drizzle/pending/suppliers_phase2.sql al database condiviso — in attesa dell'ok esplicito del titolare; va applicata prima di pubblicare

@@ -19,6 +19,8 @@ import { useCurrentStore } from "@/hooks/useCurrentStore";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Thermometer, AlertTriangle, Scale } from "lucide-react";
+import { cleanSupplierName, normalizeSupplierName } from "@/lib/supplierNames";
+import { ensureSupplierFor, supplierStoreFor } from "@/lib/supplierStore";
 
 const CATEGORIES = [
   { value: "materia_prima", label: "Materia Prima" },
@@ -170,6 +172,8 @@ export default function Incoming() {
         p_table: "raw_materials",
       });
       const payload = data as { ok: boolean; rows?: any[] } | null;
+      // Suggerimenti fornitore per l'operatore: nomi degli ingressi più recenti.
+      setSupplierOptions(uniqueSupplierNames((payload?.rows ?? []).map((r: any) => r.supplier_name)));
       const today = new Date().toISOString().slice(0, 10);
       const todays = (payload?.rows ?? []).filter((r: any) => (r.created_at ?? "").startsWith(today));
       setRows(todays);
@@ -203,24 +207,44 @@ export default function Incoming() {
     })();
   }, [isOperatorAdmin]);
 
-  // Load distinct supplier names for the autocomplete dropdown
-  useEffect(() => {
+  // Un nome per fornitore (a meno di spazi e maiuscole), in ordine alfabetico.
+  function uniqueSupplierNames(names: Array<string | null | undefined>): string[] {
+    const byKey = new Map<string, string>();
+    for (const n of names) {
+      const key = normalizeSupplierName(n);
+      if (key && !byKey.has(key)) byKey.set(key, cleanSupplierName(n));
+    }
+    return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
+  }
+
+  // Suggerimenti del campo fornitore: prima la lista fornitori dell'azienda, poi i nomi
+  // presenti solo sugli ingressi già registrati.
+  async function loadSupplierOptions() {
     if (isOperatorAdmin) return;
-    (async () => {
-      const { data } = await supabase
-        .from("raw_materials")
-        .select("supplier_name")
-        .not("supplier_name", "is", null)
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      const set = new Set<string>();
-      for (const r of (data as any[]) ?? []) {
-        const n = (r.supplier_name ?? "").toString().trim();
-        if (n) set.add(n);
+    const { data: { user } } = await supabase.auth.getUser();
+    let fromList: string[] = [];
+    if (user) {
+      try {
+        fromList = (await supplierStoreFor(user.id).list()).map((s) => s.name);
+      } catch {
+        // i suggerimenti restano quelli ricavati dagli ingressi
       }
-      setSupplierOptions(Array.from(set).sort((a, b) => a.localeCompare(b)));
-    })();
+    }
+    const { data } = await supabase
+      .from("raw_materials")
+      .select("supplier_name")
+      .not("supplier_name", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    setSupplierOptions(uniqueSupplierNames([...fromList, ...((data as any[]) ?? []).map((r) => r.supplier_name)]));
+  }
+  useEffect(() => {
+    loadSupplierOptions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOperatorAdmin]);
+
+  const supplierIsNew = !!normalizeSupplierName(supplierName)
+    && !supplierOptions.some((s) => normalizeSupplierName(s) === normalizeSupplierName(supplierName));
 
   function recurringToLine(r: any): ProductLine {
     const d = documentDate ? new Date(documentDate + "T00:00:00") : new Date();
@@ -479,7 +503,7 @@ export default function Incoming() {
 
     if (isOperatorAdmin) {
       const rowsToInsert = validLines.map((l) => ({
-        supplier_name: supplierName.trim(),
+        supplier_name: cleanSupplierName(supplierName),
         document_date: documentDate || new Date().toISOString().slice(0, 10),
         production_date: l.productionDate || null,
         document_number: documentNumber,
@@ -518,6 +542,13 @@ export default function Incoming() {
     }
 
     const { data: { user } } = await supabase.auth.getUser();
+    // Fornitore: riusa quello in lista con lo stesso nome o lo aggiunge con il solo nome.
+    let supplier: { id: string; name: string } | null = null;
+    try {
+      supplier = await ensureSupplierFor(user!.id, supplierName);
+    } catch (e: any) {
+      return toast.error(`${e?.message ?? "Fornitore non salvato."} L'ingresso merci non è stato registrato.`);
+    }
     let imageUrl: string | null = null;
     if (imageFile) {
       const path = `${user!.id}/${Date.now()}-${imageFile.name}`;
@@ -526,7 +557,8 @@ export default function Incoming() {
     }
     const inserts = validLines.map((l) => ({
       user_id: user!.id,
-      supplier_name: supplierName.trim() || null,
+      supplier_id: supplier?.id ?? null,
+      supplier_name: supplier?.name ?? null,
       document_date: documentDate || new Date().toISOString().slice(0, 10),
       production_date: l.productionDate || null,
       document_number: documentNumber || null,
@@ -588,6 +620,7 @@ export default function Incoming() {
     setImageFile(null);
     if (fileRef.current) fileRef.current.value = "";
     load();
+    loadSupplierOptions();
   }
 
   async function toggleStock(id: string, value: boolean) {
@@ -667,6 +700,11 @@ export default function Incoming() {
               <p className="text-[11px] text-muted-foreground">
                 Scegli dall'elenco dei fornitori già usati o scrivi un nuovo nome.
               </p>
+              {supplierIsNew && (
+                <p className="text-[11px] font-medium text-primary">
+                  Nuovo fornitore: verrà aggiunto alla lista fornitori.
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label className="flex items-center gap-1"><Sparkles size={12} className="text-accent" /> Data documento</Label>

@@ -26,10 +26,15 @@ export type SupplierGrouping = {
   withoutSupplier: number;
 };
 
+/** Nome ripulito da salvare: niente spazi agli estremi, spazi multipli ridotti a uno; stringa vuota se manca. */
+export function cleanSupplierName(name: string | null | undefined): string {
+  if (name == null) return "";
+  return String(name).replace(/\s+/g, " ").trim();
+}
+
 /** Chiave di confronto del nome fornitore; stringa vuota se il nome manca. */
 export function normalizeSupplierName(name: string | null | undefined): string {
-  if (name == null) return "";
-  return String(name).trim().replace(/\s+/g, " ").toLocaleLowerCase("it");
+  return cleanSupplierName(name).toLocaleLowerCase("it");
 }
 
 function entryDate(r: SupplierSourceRow): string | null {

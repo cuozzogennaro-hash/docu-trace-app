@@ -21,7 +21,7 @@ import { romeToday } from "@/lib/backfillWindow";
 import { getTemperatureOutcome } from "@/lib/temperatureRange";
 import { fetchAllPages, readError } from "@/lib/fetchAllPages";
 import { attachAssets, type AssetInfo } from "@/lib/attachAssets";
-import { groupSuppliers, type SupplierGrouping } from "@/lib/supplierNames";
+import { buildSupplierOverview, supplierAddressLine, supplierContactsLine, type Supplier, type SupplierOverview } from "@/lib/suppliers";
 
 type ReportKey =
   | "temperatures"
@@ -348,7 +348,7 @@ export default function Reports() {
   async function fetchIncoming(start: string, end: string) {
     const data = await fetchAllPages<any>("Registro ingresso merci", () => supabase
       .from("raw_materials")
-      .select("created_at, document_date, document_number, supplier_name, product_name, internal_lot, supplier_lot, quantity, expiry_date, category, department_id")
+      .select("created_at, document_date, document_number, supplier_name, supplier_id, product_name, internal_lot, supplier_lot, quantity, expiry_date, category, department_id")
       .eq("user_id", user!.id)
       .gte("created_at", `${start}T00:00:00`)
       .lt("created_at", `${end}T00:00:00`)
@@ -639,6 +639,15 @@ export default function Reports() {
       .order("name")
       .order("id", { ascending: true }));
     return await attachDepartments(data);
+  }
+  // Anagrafica fornitori dell'azienda (schede con indirizzo, P.IVA e contatti).
+  async function fetchSuppliersRegistry(): Promise<Supplier[]> {
+    return await fetchAllPages<Supplier>("Anagrafica fornitori", () => supabase
+      .from("suppliers")
+      .select("*")
+      .eq("user_id", user!.id)
+      .order("name")
+      .order("id", { ascending: true }) as any);
   }
   async function fetchNonConformities(start: string, end: string) {
     const data = await fetchAllPages<any>("Non conformità", () => supabase
@@ -981,21 +990,29 @@ export default function Reports() {
     });
   }
 
-  // Fornitori ricavati dagli ingressi merce del periodo (nome scritto nell'ingresso).
-  function periodSuppliersTable(doc: jsPDF, grouping: SupplierGrouping) {
-    const body: any[] = grouping.suppliers.map((s) => [s.name, String(s.total), formatDate(s.last_date)]);
-    if (grouping.withoutSupplier > 0) {
+  // Fornitori con ingressi nel periodo: dati dalla scheda in anagrafica; i nomi presenti solo
+  // sugli ingressi (non collegati) restano in elenco, così nessun fornitore del periodo sparisce.
+  function periodSuppliersTable(doc: jsPDF, overview: SupplierOverview) {
+    const rows = [
+      ...overview.items.map((i) => ({
+        name: i.supplier.name,
+        cells: [supplierAddressLine(i.supplier) || "—", i.supplier.vat || "—", supplierContactsLine(i.supplier) || "—", String(i.total), formatDate(i.last_date)],
+      })),
+      ...overview.legacy.map((g) => ({ name: g.name, cells: ["—", "—", "—", String(g.total), formatDate(g.last_date)] })),
+    ].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
+    const body: any[] = rows.map((r) => [r.name, ...r.cells]);
+    if (overview.withoutSupplier > 0) {
       body.push([{
-        content: `Ingressi senza fornitore indicato: ${grouping.withoutSupplier}`,
-        colSpan: 3,
+        content: `Ingressi senza fornitore indicato: ${overview.withoutSupplier}`,
+        colSpan: 6,
         styles: { fontStyle: "italic", textColor: 90 },
       }]);
     }
     autoTable(doc, {
       startY: 36,
-      head: [["Fornitore", "Ingressi nel periodo", "Ultimo ingresso"]],
+      head: [["Fornitore", "Indirizzo", "P.IVA", "Contatti", "Ingressi nel periodo", "Ultimo ingresso"]],
       body,
-      styles: { fontSize: 9, cellPadding: 2.5 },
+      styles: { fontSize: 8.5, cellPadding: 2 },
       headStyles: { fillColor: [60, 60, 80], textColor: 255 },
     });
   }
@@ -1249,7 +1266,7 @@ export default function Reports() {
       drawAslCover(doc, label, logo);
 
       // ---- Fetch all data ----
-      const [temps, sanit, prods, inc, blast, hold, oils, preps, ncs, operatorsRows, assetsRows, oosAssets] = await Promise.all([
+      const [temps, sanit, prods, inc, blast, hold, oils, preps, ncs, operatorsRows, assetsRows, suppliersRows, oosAssets] = await Promise.all([
         fetchTemperatures(start, end),
         fetchSanitations(start, end),
         fetchProduction(start, end),
@@ -1261,6 +1278,7 @@ export default function Reports() {
         fetchNonConformities(start, end),
         aslIncludeAnagrafiche ? fetchOperatorsList() : Promise.resolve([]),
         aslIncludeAnagrafiche ? fetchAssetsList() : Promise.resolve([]),
+        aslIncludeAnagrafiche ? fetchSuppliersRegistry() : Promise.resolve([] as Supplier[]),
         fetchOutOfServiceAssets(start, end),
       ]);
       const closures = await reportClosures();
@@ -1295,15 +1313,17 @@ export default function Reports() {
           title: "Fornitori del periodo",
           render: () => {
             drawHeader(doc, "Fornitori del periodo", label, logo);
-            const grouping = groupSuppliers(inc);
-            if (grouping.suppliers.length > 0) {
-              periodSuppliersTable(doc, grouping);
+            const all = buildSupplierOverview(suppliersRows, inc);
+            // Solo i fornitori con ingressi nel periodo.
+            const overview = { ...all, items: all.items.filter((i) => i.total > 0) };
+            if (overview.items.length > 0 || overview.legacy.length > 0) {
+              periodSuppliersTable(doc, overview);
             } else {
               emptyMsg(doc, "Nessun fornitore registrato.");
-              if (grouping.withoutSupplier > 0) {
+              if (overview.withoutSupplier > 0) {
                 doc.setFontSize(10);
                 doc.setTextColor(120);
-                doc.text(`Ingressi senza fornitore indicato: ${grouping.withoutSupplier}`, doc.internal.pageSize.getWidth() / 2, 58, { align: "center" });
+                doc.text(`Ingressi senza fornitore indicato: ${overview.withoutSupplier}`, doc.internal.pageSize.getWidth() / 2, 58, { align: "center" });
                 doc.setTextColor(0);
               }
             }
