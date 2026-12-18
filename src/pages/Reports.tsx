@@ -20,6 +20,7 @@ import { closedDaysWithoutRecords, closedPdfNote, type ClosureData } from "@/lib
 import { romeToday } from "@/lib/backfillWindow";
 import { getTemperatureOutcome } from "@/lib/temperatureRange";
 import { fetchAllPages, readError } from "@/lib/fetchAllPages";
+import { attachAssets, type AssetInfo } from "@/lib/attachAssets";
 
 type ReportKey =
   | "temperatures"
@@ -281,6 +282,20 @@ export default function Reports() {
     return res.data;
   }
 
+  // non_conformities, blast_chillings, holding_records e oil_checks non hanno un legame dichiarato
+  // con assets nel database: l'attrezzatura si legge a parte e si collega qui per identificativo.
+  async function fetchAssetsForJoin(): Promise<AssetInfo[]> {
+    return await fetchAllPages<AssetInfo>("Attrezzature", () => supabase
+      .from("assets")
+      .select("id, name, target_temp_min, target_temp_max")
+      .eq("user_id", user!.id)
+      .order("id", { ascending: true }));
+  }
+  async function withAssets(rows: any[]) {
+    if (!rows.some((r) => r.asset_id)) return attachAssets(rows, []);
+    return attachAssets(rows, await fetchAssetsForJoin());
+  }
+
   async function fetchTemperatures(start: string, end: string) {
     const data = await fetchAllPages<any>("Registro temperature", () => supabase
       .from("temperatures")
@@ -354,35 +369,35 @@ export default function Reports() {
   async function fetchBlastChillings(start: string, end: string) {
     const data = await fetchAllPages<any>("Registro abbattimenti", () => (supabase as any)
       .from("blast_chillings")
-      .select("started_at, ended_at, product_name, cycle_type, temp_start, temp_end, outcome, notes, assets:asset_id(name)")
+      .select("started_at, ended_at, product_name, cycle_type, temp_start, temp_end, outcome, notes, asset_id")
       .eq("user_id", user!.id)
       .gte("started_at", `${start}T00:00:00`)
       .lt("started_at", `${end}T00:00:00`)
       .order("started_at", { ascending: true })
       .order("id", { ascending: true }));
-    return data;
+    return await withAssets(data);
   }
   async function fetchHolding(start: string, end: string) {
     const data = await fetchAllPages<any>("Registro mantenimento caldo/freddo", () => (supabase as any)
       .from("holding_records")
-      .select("recorded_at, product_name, mode, temperature, outcome, notes, assets:asset_id(name)")
+      .select("recorded_at, product_name, mode, temperature, outcome, notes, asset_id")
       .eq("user_id", user!.id)
       .gte("recorded_at", `${start}T00:00:00`)
       .lt("recorded_at", `${end}T00:00:00`)
       .order("recorded_at", { ascending: true })
       .order("id", { ascending: true }));
-    return data;
+    return await withAssets(data);
   }
   async function fetchOilChecks(start: string, end: string) {
     const data = await fetchAllPages<any>("Registro controllo olio frittura", () => (supabase as any)
       .from("oil_checks")
-      .select("checked_at, fryer_name, action, polar_compounds, outcome, notes, assets:asset_id(name)")
+      .select("checked_at, fryer_name, action, polar_compounds, outcome, notes, asset_id")
       .eq("user_id", user!.id)
       .gte("checked_at", `${start}T00:00:00`)
       .lt("checked_at", `${end}T00:00:00`)
       .order("checked_at", { ascending: true })
       .order("id", { ascending: true }));
-    return data;
+    return await withAssets(data);
   }
   async function fetchPreparations(start: string, end: string) {
     const data = await fetchAllPages<any>("Registro preparazioni", () => (supabase as any)
@@ -636,7 +651,7 @@ export default function Reports() {
   async function fetchNonConformities(start: string, end: string) {
     const data = await fetchAllPages<any>("Non conformità", () => supabase
       .from("non_conformities")
-      .select("detected_at, area, severity, status, title, description, corrective_action, resolved_at, asset_id, assets:asset_id(name)")
+      .select("detected_at, area, severity, status, title, description, corrective_action, resolved_at, asset_id")
       .eq("user_id", user!.id)
       // Tutte le NC rilevanti per il periodo: rilevate nel periodo, OPPURE ancora aperte (anche se rilevate prima)
       .or(
@@ -644,7 +659,7 @@ export default function Reports() {
       )
       .order("detected_at", { ascending: true })
       .order("id", { ascending: true }));
-    return data;
+    return await withAssets(data);
   }
 
   function normalizeAssetLookup(value: string | null | undefined) {
@@ -665,21 +680,17 @@ export default function Reports() {
   async function fetchOutOfServiceAssets(start: string, end: string) {
     const data = await fetchAllPages<any>("Attrezzature fuori servizio", () => supabase
       .from("non_conformities")
-      .select("asset_id, area, title, description, corrective_action, detected_at, resolved_at, status, assets:asset_id(name, target_temp_min, target_temp_max)")
+      .select("asset_id, area, title, description, corrective_action, detected_at, resolved_at, status")
       .eq("user_id", user!.id)
       // NC overlaps period: detected before end AND (still open OR resolved after start)
       .lt("detected_at", `${end}T00:00:00`)
       .or(`status.eq.open,resolved_at.gte.${start}T00:00:00`)
       .order("detected_at", { ascending: true })
       .order("id", { ascending: true }));
-    const rows = (data as any[]).filter((r) => r.asset_id || r.area === "attrezzatura");
+    const assets = await fetchAssetsForJoin();
+    const rows = attachAssets((data as any[]).filter((r) => r.asset_id || r.area === "attrezzatura"), assets) as any[];
     if (!rows.some((r) => !r.assets && r.title)) return rows;
 
-    const assets = await fetchAllPages<any>("Attrezzature", () => supabase
-      .from("assets")
-      .select("id, name, target_temp_min, target_temp_max")
-      .eq("user_id", user!.id)
-      .order("id", { ascending: true }));
     const byName = new Map((assets as any[]).map((a) => [normalizeAssetLookup(a.name), a]));
 
     return rows.map((r) => {
