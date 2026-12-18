@@ -1544,57 +1544,224 @@ export type Database = {
         }
         Relationships: []
       }
+      supplier_aliases: {
+        Row: {
+          alias_name: string
+          created_at: string
+          id: string
+          source: string
+          supplier_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          alias_name: string
+          created_at?: string
+          id?: string
+          source?: string
+          supplier_id: string
+          user_id: string
+        }
+        Update: {
+          alias_name?: string
+          created_at?: string
+          id?: string
+          source?: string
+          supplier_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_aliases_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_aliases_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      supplier_audit_log: {
+        Row: {
+          action: string
+          actor_id: string | null
+          created_at: string
+          details: NonNullable<Json>
+          entries_count: number
+          id: string
+          new_name: string | null
+          old_name: string | null
+          source_supplier_id: string | null
+          target_supplier_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          entries_count?: number
+          id?: string
+          new_name?: string | null
+          old_name?: string | null
+          source_supplier_id?: string | null
+          target_supplier_id?: string | null
+          user_id: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          entries_count?: number
+          id?: string
+          new_name?: string | null
+          old_name?: string | null
+          source_supplier_id?: string | null
+          target_supplier_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_audit_log_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      supplier_ignored_duplicates: {
+        Row: {
+          created_at: string
+          id: string
+          supplier_a_id: string
+          supplier_b_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          supplier_a_id: string
+          supplier_b_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          supplier_a_id?: string
+          supplier_b_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_ignored_duplicates_supplier_a_id_fkey"
+            columns: ["supplier_a_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_ignored_duplicates_supplier_b_id_fkey"
+            columns: ["supplier_b_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_ignored_duplicates_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       suppliers: {
         Row: {
           address: string | null
+          archived_at: string | null
+          archived_by: string | null
           city: string | null
           contact_person: string | null
           created_at: string
           email: string | null
           fiscal_code: string | null
           id: string
+          merged_at: string | null
+          merged_by: string | null
+          merged_into_supplier_id: string | null
           name: string
           notes: string | null
           phone: string | null
           postal_code: string | null
           province: string | null
+          status: string
           user_id: string
           vat: string | null
         }
         ComputedFields: never
         Insert: {
           address?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
           city?: string | null
           contact_person?: string | null
           created_at?: string
           email?: string | null
           fiscal_code?: string | null
           id?: string
+          merged_at?: string | null
+          merged_by?: string | null
+          merged_into_supplier_id?: string | null
           name: string
           notes?: string | null
           phone?: string | null
           postal_code?: string | null
           province?: string | null
+          status?: string
           user_id: string
           vat?: string | null
         }
         Update: {
           address?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
           city?: string | null
           contact_person?: string | null
           created_at?: string
           email?: string | null
           fiscal_code?: string | null
           id?: string
+          merged_at?: string | null
+          merged_by?: string | null
+          merged_into_supplier_id?: string | null
           name?: string
           notes?: string | null
           phone?: string | null
           postal_code?: string | null
           province?: string | null
+          status?: string
           user_id?: string
           vat?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "suppliers_merged_into_supplier_id_fkey"
+            columns: ["merged_into_supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       suppressed_emails: {
         Row: {
@@ -1958,8 +2125,18 @@ export type Database = {
       }
       super_admin_revoke_partner: { Args: { p_user_id: string }; Returns: Json }
       super_admin_traffic_overview: { Args: { p_days?: number }; Returns: Json }
+      supplier_archive: { Args: { p_supplier_id: string }; Returns: Json }
       supplier_clean_name: { Args: { p_name: string }; Returns: string }
+      supplier_merge: {
+        Args: {
+          p_field_choices?: Json
+          p_source_id: string
+          p_target_id: string
+        }
+        Returns: Json
+      }
       supplier_name_key: { Args: { p_name: string }; Returns: string }
+      supplier_restore: { Args: { p_supplier_id: string }; Returns: Json }
       touch_last_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
       unaccent_safe: { Args: { input: string }; Returns: string }
     }
