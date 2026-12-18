@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
-import { LayoutDashboard, Sparkles, Thermometer, Package, Factory, Users, ShoppingCart, LogOut, ShieldCheck, Archive, Settings, UserCircle2, Menu, Repeat, FileText, ChevronDown, Snowflake, Flame, Droplets, AlertCircle, UtensilsCrossed, CalendarClock, MessageCircle } from "lucide-react";
+import { LayoutDashboard, Sparkles, Thermometer, Package, Factory, Users, ShoppingCart, LogOut, ShieldCheck, Archive, Settings, UserCircle2, Menu, Repeat, FileText, ChevronDown, Snowflake, Flame, Droplets, AlertCircle, UtensilsCrossed, CalendarClock, MessageCircle, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import OperatorSwitcherDialog from "@/components/operator/OperatorSwitcherDialog";
@@ -20,7 +20,7 @@ import logoShield from "@/assets/logo-shield.png";
 type NavItem = { to: string; icon: any; label: string; end?: boolean };
 type NavGroup = { key: string; label: string | null; items: NavItem[] };
 
-function buildAdminGroups(profile: ReturnType<typeof useActivityProfile>["profile"]): NavGroup[] {
+export function buildAdminGroups(profile: ReturnType<typeof useActivityProfile>["profile"]): NavGroup[] {
   const prodLabel = productionLabel(profile);
   const recLabel = recurringLabel(profile);
   return [
@@ -42,6 +42,7 @@ function buildAdminGroups(profile: ReturnType<typeof useActivityProfile>["profil
     label: "Magazzino",
     items: [
       { to: "/ingresso", icon: Package, label: "Ingresso merci" },
+      { to: "/fornitori", icon: Building2, label: "Fornitori" },
       { to: "/produzione", icon: Factory, label: prodLabel },
       { to: "/archivio", icon: Archive, label: "Archivio Generale" },
       { to: "/ricorrenti", icon: Repeat, label: recLabel },
@@ -83,6 +84,9 @@ const operatorNav = [
   { to: "/", icon: LayoutDashboard, label: "I miei compiti", end: true },
   { to: "/contatti", icon: MessageCircle, label: "Contattaci" },
 ];
+
+// Come il collegamento in Report HACCP, l'anagrafica resta riservata al titolare.
+export const ADMIN_OPERATOR_RESTRICTED = ["/impostazioni", "/acquisti", "/clienti", "/sanificazione", "/temperature", "/report", "/fornitori"];
 
 export default function AppShell() {
   const { session, signOut, user } = useAuth();
@@ -130,7 +134,6 @@ export default function AppShell() {
 
   const isAdminOperator = operator?.is_admin === true;
   const adminGroups = buildAdminGroups(profile);
-  const adminOperatorRestricted = ["/impostazioni", "/acquisti", "/clienti", "/sanificazione", "/temperature", "/report"];
 
   // Costruisci gruppi filtrati per profilo attività e ruolo operatore
   const visibleRoutes = profile ? NAV_VISIBILITY[profile] : null;
@@ -139,7 +142,7 @@ export default function AppShell() {
         .map((g) => ({
           ...g,
           items: g.items.filter((i) => {
-            if (operator && isAdminOperator && adminOperatorRestricted.includes(i.to)) return false;
+            if (operator && isAdminOperator && ADMIN_OPERATOR_RESTRICTED.includes(i.to)) return false;
             if (visibleRoutes && !visibleRoutes.has(i.to)) return false;
             return true;
           }),
@@ -233,13 +236,31 @@ export default function AppShell() {
         }}
       >
         <div className="flex items-center gap-2">
+          <img src={logoShield} alt="" className="h-7 w-7 rounded-md object-contain" />
+          <span className="font-display font-bold text-sm">HACCP Trace</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <LanguageSwitcher variant="icon" />
+          {operator ? (
+            <Button variant="ghost" size="sm" onClick={() => { signOutOperator(); if (!session) navigate("/auth"); }} className="gap-1.5 px-2">
+              <UserCircle2 size={16} className="text-primary" />
+              <span className="text-xs font-semibold max-w-[80px] truncate">{operator.name}</span>
+            </Button>
+          ) : (
+            <Button variant="ghost" size="icon" onClick={() => setSwitcherOpen(true)} title={t("Accesso operatore")}>
+              <UserCircle2 size={18} />
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" onClick={handleLogout} aria-label={t("Esci")}>
+            <LogOut size={18} />
+          </Button>
           <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="shrink-0" aria-label={t("Menu")}>
                 <Menu size={22} />
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-72 p-0 flex flex-col">
+            <SheetContent side="right" className="w-72 p-0 flex flex-col">
               <div
                 className="flex items-center gap-3 px-4 py-5 border-b border-border"
                 style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 1.25rem)" }}
@@ -287,24 +308,6 @@ export default function AppShell() {
               </div>
             </SheetContent>
           </Sheet>
-          <img src={logoShield} alt="" className="h-7 w-7 rounded-md object-contain" />
-          <span className="font-display font-bold text-sm">HACCP Trace</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <LanguageSwitcher variant="icon" />
-          {operator ? (
-            <Button variant="ghost" size="sm" onClick={() => { signOutOperator(); if (!session) navigate("/auth"); }} className="gap-1.5 px-2">
-              <UserCircle2 size={16} className="text-primary" />
-              <span className="text-xs font-semibold max-w-[80px] truncate">{operator.name}</span>
-            </Button>
-          ) : (
-            <Button variant="ghost" size="icon" onClick={() => setSwitcherOpen(true)} title={t("Accesso operatore")}>
-              <UserCircle2 size={18} />
-            </Button>
-          )}
-          <Button variant="ghost" size="icon" onClick={handleLogout} aria-label={t("Esci")}>
-            <LogOut size={18} />
-          </Button>
         </div>
       </header>
 
