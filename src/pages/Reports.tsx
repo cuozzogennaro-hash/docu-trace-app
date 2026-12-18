@@ -21,7 +21,8 @@ import { romeToday } from "@/lib/backfillWindow";
 import { getTemperatureOutcome } from "@/lib/temperatureRange";
 import { fetchAllPages, readError } from "@/lib/fetchAllPages";
 import { attachAssets, type AssetInfo } from "@/lib/attachAssets";
-import { buildSupplierOverview, supplierAddressLine, supplierContactsLine, type Supplier, type SupplierOverview } from "@/lib/suppliers";
+import { buildSupplierOverview, supplierAddressLine, supplierContactsLine, type Supplier, type SupplierAlias, type SupplierOverview } from "@/lib/suppliers";
+import { fetchSupplierAliases } from "@/lib/supplierStore";
 
 type ReportKey =
   | "temperatures"
@@ -648,6 +649,11 @@ export default function Reports() {
       .eq("user_id", user!.id)
       .order("name")
       .order("id", { ascending: true }) as any);
+  }
+  // Altri nomi dei fornitori (alias): un ingresso scritto con un alias o con il nome di un fornitore unito
+  // va sotto il fornitore principale. Un errore di lettura ferma il report.
+  async function fetchSuppliersAliases(): Promise<SupplierAlias[]> {
+    return (await fetchSupplierAliases(user!.id)) ?? [];
   }
   async function fetchNonConformities(start: string, end: string) {
     const data = await fetchAllPages<any>("Non conformità", () => supabase
@@ -1281,6 +1287,7 @@ export default function Reports() {
         aslIncludeAnagrafiche ? fetchSuppliersRegistry() : Promise.resolve([] as Supplier[]),
         fetchOutOfServiceAssets(start, end),
       ]);
+      const supplierAliases = aslIncludeAnagrafiche ? await fetchSuppliersAliases() : [];
       const closures = await reportClosures();
       const tempsWithOos = withClosedDayRows(withOutOfServiceTemperatureRows(temps, oosAssets, start, end), temps, start, end, closures);
       const sanitWithOos = withClosedDayRows(withOutOfServiceSanitationRows(sanit, oosAssets, start, end), sanit, start, end, closures);
@@ -1313,9 +1320,10 @@ export default function Reports() {
           title: "Fornitori del periodo",
           render: () => {
             drawHeader(doc, "Fornitori del periodo", label, logo);
-            const all = buildSupplierOverview(suppliersRows, inc);
-            // Solo i fornitori con ingressi nel periodo.
-            const overview = { ...all, items: all.items.filter((i) => i.total > 0) };
+            const all = buildSupplierOverview(suppliersRows, inc, supplierAliases);
+            // Solo i fornitori principali con ingressi nel periodo: un fornitore unito non compare come voce
+            // separata (i suoi ingressi sono del principale); uno archiviato compare solo se ha ingressi nel periodo.
+            const overview = { ...all, items: [...all.items, ...all.archived].filter((i) => i.total > 0) };
             if (overview.items.length > 0 || overview.legacy.length > 0) {
               periodSuppliersTable(doc, overview);
             } else {

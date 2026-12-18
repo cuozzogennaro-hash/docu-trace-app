@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Thermometer, AlertTriangle, Scale } from "lucide-react";
 import { cleanSupplierName, normalizeSupplierName } from "@/lib/supplierNames";
 import { ensureSupplierFor, supplierStoreFor } from "@/lib/supplierStore";
+import { isActiveSupplier } from "@/lib/suppliers";
 
 const CATEGORIES = [
   { value: "materia_prima", label: "Materia Prima" },
@@ -137,6 +138,8 @@ export default function Incoming() {
   const [recurringPicked, setRecurringPicked] = useState<Set<string>>(new Set());
   const [recurringSearch, setRecurringSearch] = useState("");
   const [supplierOptions, setSupplierOptions] = useState<string[]>([]);
+  // Nomi già noti anche se non suggeriti: alias, fornitori uniti o archiviati (non sono fornitori nuovi).
+  const [supplierKnownKeys, setSupplierKnownKeys] = useState<Set<string>>(new Set());
 
   // Storico prodotti già inseriti (DISTINCT su raw_materials) per il pulsante
   // "Carica da storico" della singola riga prodotto.
@@ -225,7 +228,11 @@ export default function Incoming() {
     let fromList: string[] = [];
     if (user) {
       try {
-        fromList = (await supplierStoreFor(user.id).list()).map((s) => s.name);
+        const store = supplierStoreFor(user.id);
+        const [list, aliases] = await Promise.all([store.list(), store.aliases!()]);
+        // Suggeriti solo i fornitori attivi: uniti e archiviati non compaiono come voci autonome.
+        fromList = list.filter(isActiveSupplier).map((s) => s.name);
+        setSupplierKnownKeys(new Set([...list.map((s) => s.name), ...aliases.map((a) => a.alias_name)].map((n) => normalizeSupplierName(n))));
       } catch {
         // i suggerimenti restano quelli ricavati dagli ingressi
       }
@@ -244,6 +251,7 @@ export default function Incoming() {
   }, [isOperatorAdmin]);
 
   const supplierIsNew = !!normalizeSupplierName(supplierName)
+    && !supplierKnownKeys.has(normalizeSupplierName(supplierName))
     && !supplierOptions.some((s) => normalizeSupplierName(s) === normalizeSupplierName(supplierName));
 
   function recurringToLine(r: any): ProductLine {

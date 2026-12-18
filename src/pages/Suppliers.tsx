@@ -9,16 +9,26 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Building2, Loader2, Package, Pencil, Plus, Search } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Building2, GitMerge, Loader2, Package, Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { cleanSupplierName, normalizeSupplierName } from "@/lib/supplierNames";
 import {
-  buildSupplierOverview, checkEmail, checkVat, findNameCollision, isSupplierIncomplete, isUniqueViolation,
-  supplierAddressLine, supplierContactsLine, supplierMatcher, type Supplier,
+  buildSupplierOverview, checkEmail, checkVat, isSupplierIncomplete, isUniqueViolation, principalOf,
+  supplierAddressLine, supplierContactsLine, supplierMatcher, supplierStatus, type Supplier, type SupplierAlias,
 } from "@/lib/suppliers";
+import { fetchIgnoredDuplicatePairs, fetchSupplierAliases } from "@/lib/supplierStore";
+import { checkArchive, checkRename } from "@/lib/supplierMaintenance";
+import { findPossibleDuplicates, pairKey } from "@/lib/supplierDuplicates";
+import MergeSuppliersDialog from "@/components/suppliers/MergeSuppliersDialog";
+
+const SUPPLIER_QUERY_KEYS = ["suppliers", "supplier-entries", "supplier-aliases", "supplier-audit", "supplier-ignored"];
 
 type MaterialRow = {
   id: string;
@@ -75,28 +85,39 @@ const text = (v: string) => v.trim() || null;
 
 /** Scheda fornitore: creazione manuale o modifica dei dati aziendali. */
 function SupplierDialog({
-  open, onOpenChange, supplier, suppliers, userId,
+  open, onOpenChange, supplier, suppliers, aliases, entryCount, userId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   supplier: Supplier | null;
   suppliers: Supplier[];
+  aliases: SupplierAlias[];
+  /** Ingressi collegati al fornitore in modifica: seguono il nome della scheda. */
+  entryCount: number;
   userId: string;
 }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(toForm(supplier));
+  // Rinomina: prima di salvare si mostra quanti ingressi collegati cambiano nome.
+  const [renameConfirmed, setRenameConfirmed] = useState(false);
   useEffect(() => {
-    if (open) setForm(toForm(supplier));
+    if (open) { setForm(toForm(supplier)); setRenameConfirmed(false); }
   }, [open, supplier]);
-  const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<FormState>) => {
+    if (patch.name !== undefined) setRenameConfirmed(false);
+    setForm((f) => ({ ...f, ...patch }));
+  };
+  const rename = checkRename(suppliers, aliases, supplier, form.name);
+  const renaming = !!supplier && rename.ok === true && rename.changed;
 
   const save = useMutation({
     mutationFn: async () => {
-      const name = cleanSupplierName(form.name);
-      if (!name) throw new Error("Il nome del fornitore è obbligatorio.");
-      const duplicate = () => new Error(`Esiste già un fornitore con questo nome${collision ? `: «${collision.name}»` : ""}. Scegli un nome diverso.`);
-      const collision = findNameCollision(suppliers, supplier?.id ?? null, name);
-      if (collision) throw duplicate();
+      const check = checkRename(suppliers, aliases, supplier, form.name);
+      if (check.ok === false) throw new Error(check.error);
+      const name = check.name;
+      const duplicate = () => new Error(supplier
+        ? "Esiste già un fornitore con questo nome. Se sono lo stesso fornitore usa «Unisci» invece di rinominare."
+        : "Esiste già un fornitore con questo nome. Non serve aggiungerlo di nuovo.");
       const vat = checkVat(form.vat);
       if (vat.ok === false) throw new Error(vat.error);
       const email = checkEmail(form.email);
@@ -134,8 +155,7 @@ function SupplierDialog({
       return { warning: null as string | null };
     },
     onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: ["suppliers"] });
-      qc.invalidateQueries({ queryKey: ["supplier-entries"] });
+      for (const key of SUPPLIER_QUERY_KEYS) qc.invalidateQueries({ queryKey: [key] });
       if (r.warning) toast.warning(r.warning);
       else toast.success(supplier ? "Scheda fornitore salvata" : "Fornitore aggiunto alla lista");
       onOpenChange(false);
@@ -151,11 +171,33 @@ function SupplierDialog({
         </DialogHeader>
         <form
           className="grid grid-cols-1 md:grid-cols-6 gap-3"
-          onSubmit={(e) => { e.preventDefault(); save.mutate(); }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (rename.ok === false) { toast.error(rename.error); return; }
+            if (renaming && !renameConfirmed) { setRenameConfirmed(true); return; }
+            save.mutate();
+          }}
         >
           <div className="space-y-1.5 md:col-span-6">
             <Label htmlFor="sup-name">Nome / Ragione sociale *</Label>
             <Input id="sup-name" value={form.name} onChange={(e) => set({ name: e.target.value })} autoComplete="off" />
+            {form.name.trim() !== "" && rename.ok === false && (
+              <p className="text-xs text-destructive">{rename.error}</p>
+            )}
+            {renaming && supplier && rename.ok === true && (
+              <div className="rounded-lg border bg-muted/40 p-3 text-xs space-y-1" role="status">
+                <div className="font-semibold text-sm">Stai cambiando il nome del fornitore</div>
+                <div>
+                  {entryCount === 0
+                    ? "Nessun ingresso collegato da aggiornare."
+                    : `Il nuovo nome verrà scritto su ${entryCount} ingress${entryCount === 1 ? "o collegato" : "i collegati"}, nella lista, nei suggerimenti e nel pacchetto ASL.`}
+                </div>
+                {rename.aliasSaved && (
+                  <div>Il vecchio nome «{supplier.name}» resta salvato come altro nome (alias): un futuro ingresso scritto così finirà sotto questo stesso fornitore.</div>
+                )}
+                {renameConfirmed && <div className="font-medium">Premi «Conferma rinomina e salva» per procedere.</div>}
+              </div>
+            )}
           </div>
           <div className="space-y-1.5 md:col-span-3">
             <Label htmlFor="sup-vat">Partita IVA</Label>
@@ -201,7 +243,7 @@ function SupplierDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={save.isPending}>Annulla</Button>
             <Button type="submit" disabled={save.isPending} className="gap-2">
               {save.isPending && <Loader2 className="animate-spin" size={14} />}
-              {supplier ? "Salva scheda" : "Aggiungi fornitore"}
+              {!supplier ? "Aggiungi fornitore" : renaming ? (renameConfirmed ? "Conferma rinomina e salva" : "Continua") : "Salva scheda"}
             </Button>
           </DialogFooter>
         </form>
@@ -276,14 +318,80 @@ function EntriesList({ entries }: { entries: MaterialRow[] }) {
   );
 }
 
+type AuditRow = {
+  id: string; action: string; source_supplier_id: string | null; target_supplier_id: string | null;
+  old_name: string | null; new_name: string | null; entries_count: number; details: any; created_at: string;
+};
+
+function auditText(r: AuditRow, supplierId: string): string {
+  const n = r.entries_count ?? 0;
+  const entries = `${n} ingress${n === 1 ? "o" : "i"}`;
+  if (r.action === "merge") {
+    return r.target_supplier_id === supplierId
+      ? `Unito qui «${r.old_name ?? "—"}»: ${entries} spostat${n === 1 ? "o" : "i"} sotto questo fornitore`
+      : `Unito a «${r.new_name ?? "—"}»: ${entries} spostat${n === 1 ? "o" : "i"}`;
+  }
+  if (r.action === "rename") return `Rinominato da «${r.old_name ?? "—"}» a «${r.new_name ?? "—"}»: ${entries} aggiornat${n === 1 ? "o" : "i"}`;
+  if (r.action === "archive") return "Archiviato";
+  if (r.action === "restore") return r.details?.automatic ? "Riattivato da solo: è arrivato un nuovo ingresso con questo nome" : "Ripristinato nella lista attiva";
+  return r.action;
+}
+
+/** Storico delle operazioni su un fornitore (unione, rinomina, archiviazione, ripristino). */
+function SupplierHistory({ supplierId }: { supplierId: string }) {
+  const q = useQuery({
+    queryKey: ["supplier-audit", supplierId],
+    queryFn: async () => {
+      // Elenco a schermo: le ultime 50 operazioni di questo fornitore.
+      const { data, error } = await (supabase as any)
+        .from("supplier_audit_log")
+        .select("id, action, source_supplier_id, target_supplier_id, old_name, new_name, entries_count, details, created_at")
+        .or(`source_supplier_id.eq.${supplierId},target_supplier_id.eq.${supplierId}`)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .limit(50);
+      if (error) throw new Error(error.message);
+      return (data ?? []) as AuditRow[];
+    },
+  });
+  return (
+    <Card className="p-4 mb-4 shadow-soft">
+      <div className="font-display font-semibold mb-2">Storico modifiche</div>
+      {q.isLoading ? (
+        <div className="text-sm text-muted-foreground">Caricamento…</div>
+      ) : q.isError ? (
+        <div className="text-sm text-destructive">Lettura dello storico non riuscita. Ricarica la pagina per riprovare.</div>
+      ) : (q.data ?? []).length === 0 ? (
+        <div className="text-sm text-muted-foreground">Nessuna unione, rinomina o archiviazione registrata.</div>
+      ) : (
+        <ul className="space-y-1.5">
+          {q.data!.map((r) => (
+            <li key={r.id} className="text-sm">
+              <span className="text-xs text-muted-foreground mr-2">
+                {new Date(r.created_at).toLocaleString("it-IT", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </span>
+              {auditText(r, supplierId)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 export default function Suppliers() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("id");
   const selectedName = params.get("nome");
   const search = params.get("q") ?? "";
+  const showArchived = params.get("vista") === "archiviati";
+  const qc = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
+  const [mergeState, setMergeState] = useState<{ open: boolean; startId: string | null; otherId: string | null }>({ open: false, startId: null, otherId: null });
+  const [archiving, setArchiving] = useState<Supplier | null>(null);
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
 
   // Anagrafica fornitori dell'azienda, letta per intero.
   const suppliersQ = useQuery({
@@ -309,13 +417,77 @@ export default function Suppliers() {
       .order("id", { ascending: true }) as any),
   });
 
+  // Altri nomi dei fornitori (alias). null = unione e archiviazione non ancora attive nel database.
+  const aliasesQ = useQuery({
+    queryKey: ["supplier-aliases", user?.id],
+    enabled: !!user,
+    queryFn: () => fetchSupplierAliases(user!.id),
+  });
+  const ignoredQ = useQuery({
+    queryKey: ["supplier-ignored", user?.id],
+    enabled: !!user,
+    queryFn: () => fetchIgnoredDuplicatePairs(user!.id),
+  });
+
   const suppliers = useMemo(() => suppliersQ.data ?? [], [suppliersQ.data]);
   const entries = useMemo(() => entriesQ.data ?? [], [entriesQ.data]);
-  const loading = suppliersQ.isLoading || entriesQ.isLoading;
-  const failed = suppliersQ.isError || entriesQ.isError;
+  const aliases = useMemo(() => aliasesQ.data ?? [], [aliasesQ.data]);
+  const maintenance = aliasesQ.data !== null && aliasesQ.data !== undefined;
+  const loading = suppliersQ.isLoading || entriesQ.isLoading || aliasesQ.isLoading;
+  const failed = suppliersQ.isError || entriesQ.isError || aliasesQ.isError;
 
-  const overview = useMemo(() => buildSupplierOverview(suppliers, entries), [suppliers, entries]);
-  const match = useMemo(() => supplierMatcher(suppliers), [suppliers]);
+  const overview = useMemo(() => buildSupplierOverview(suppliers, entries, aliases), [suppliers, entries, aliases]);
+  const match = useMemo(() => supplierMatcher(suppliers, aliases), [suppliers, aliases]);
+  const totals = useMemo(
+    () => new Map([...overview.items, ...overview.archived].map((i) => [i.supplier.id, i.total])),
+    [overview],
+  );
+  // Solo suggerimenti da verificare: nulla viene unito da qui.
+  const duplicates = useMemo(
+    () => (maintenance ? findPossibleDuplicates(overview.items.map((i) => i.supplier), ignoredQ.data ?? []) : []),
+    [maintenance, overview.items, ignoredQ.data],
+  );
+
+  const refreshAll = () => { for (const key of SUPPLIER_QUERY_KEYS) qc.invalidateQueries({ queryKey: [key] }); };
+
+  const archive = useMutation({
+    mutationFn: async (s: Supplier) => {
+      const blocked = checkArchive(s, totals.get(s.id) ?? 0);
+      if (blocked) throw new Error(blocked);
+      const { error } = await (supabase as any).rpc("supplier_archive", { p_supplier_id: s.id });
+      if (error) throw new Error(error.message ?? "Archiviazione non riuscita. Riprova.");
+      return s;
+    },
+    onSuccess: (s) => { refreshAll(); setArchiving(null); toast.success(`«${s.name}» archiviato. Lo ritrovi nella vista Archiviati.`); },
+    onError: (e: any) => { setArchiving(null); toast.error(e?.message ?? "Archiviazione non riuscita. Riprova."); },
+  });
+  const restore = useMutation({
+    mutationFn: async (s: Supplier) => {
+      const { error } = await (supabase as any).rpc("supplier_restore", { p_supplier_id: s.id });
+      if (error) throw new Error(error.message ?? "Ripristino non riuscito. Riprova.");
+      return s;
+    },
+    onSuccess: (s) => { refreshAll(); toast.success(`«${s.name}» è di nuovo nella lista attiva.`); },
+    onError: (e: any) => toast.error(e?.message ?? "Ripristino non riuscito. Riprova."),
+  });
+  const ignore = useMutation({
+    mutationFn: async (pair: { a: string; b: string }) => {
+      const [first, second] = pair.a < pair.b ? [pair.a, pair.b] : [pair.b, pair.a];
+      const { error } = await (supabase as any)
+        .from("supplier_ignored_duplicates")
+        .insert({ user_id: user!.id, supplier_a_id: first, supplier_b_id: second });
+      if (error && !isUniqueViolation(error)) throw new Error(error.message);
+      return pairKey(first, second);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["supplier-ignored"] }),
+    onError: (e: any) => toast.error(`Suggerimento non nascosto (${e?.message ?? "errore"}). Riprova.`),
+  });
+
+  function askArchive(s: Supplier) {
+    const blocked = checkArchive(s, totals.get(s.id) ?? 0);
+    if (blocked) { toast.error(blocked); return; }
+    setArchiving(s);
+  }
 
   const byRecent = <T extends { last_date: string | null }>(name: (x: T) => string) => (a: T, b: T) => {
     if (!a.last_date && !b.last_date) return name(a).localeCompare(name(b), "it");
@@ -326,21 +498,64 @@ export default function Suppliers() {
 
   const q = search.trim().toLowerCase();
   const items = useMemo(() => {
-    const list = [...overview.items].sort(byRecent((i) => i.supplier.name));
+    const list = [...(showArchived ? overview.archived : overview.items)].sort(byRecent((i) => i.supplier.name));
     if (!q) return list;
+    // la ricerca trova un fornitore anche con un suo altro nome (alias)
+    const byAlias = new Set(aliases.filter((a) => a.alias_name.toLowerCase().includes(q)).map((a) => a.supplier_id));
     return list.filter(({ supplier: s }) =>
-      [s.name, s.vat, s.city].some((v) => String(v ?? "").toLowerCase().includes(q)));
-  }, [overview.items, q]);
+      byAlias.has(s.id) || [s.name, s.vat, s.city].some((v) => String(v ?? "").toLowerCase().includes(q)));
+  }, [overview.items, overview.archived, showArchived, aliases, q]);
   const legacy = useMemo(() => {
+    if (showArchived) return [];
     const list = [...overview.legacy].sort(byRecent((g) => g.name));
     return q ? list.filter((g) => g.name.toLowerCase().includes(q)) : list;
-  }, [overview.legacy, q]);
+  }, [overview.legacy, showArchived, q]);
 
   function openNew() { setEditing(null); setDialogOpen(true); }
   function openEdit(s: Supplier) { setEditing(s); setDialogOpen(true); }
 
+  function openMerge(startId: string, otherId: string | null = null) { setMergeState({ open: true, startId, otherId }); }
+
   const dialog = user ? (
-    <SupplierDialog open={dialogOpen} onOpenChange={setDialogOpen} supplier={editing} suppliers={suppliers} userId={user.id} />
+    <>
+      <SupplierDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        supplier={editing}
+        suppliers={suppliers}
+        aliases={aliases}
+        entryCount={editing ? totals.get(editing.id) ?? 0 : 0}
+        userId={user.id}
+      />
+      <MergeSuppliersDialog
+        open={mergeState.open}
+        onOpenChange={(open) => setMergeState((m) => ({ ...m, open }))}
+        items={overview.items}
+        startId={mergeState.startId}
+        otherId={mergeState.otherId}
+        onMerged={(targetId) => setParams({ id: targetId })}
+      />
+      <AlertDialog open={!!archiving} onOpenChange={(open) => { if (!open && !archive.isPending) setArchiving(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archiviare «{archiving?.name}»?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Il fornitore non ha ingressi collegati. Sparisce dalla lista attiva e dai suggerimenti, ma non viene cancellato:
+              lo ritrovi nella vista Archiviati e puoi ripristinarlo. Se arriva un ingresso con questo nome torna attivo da solo.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={archive.isPending}>Annulla</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={archive.isPending}
+              onClick={(e) => { e.preventDefault(); if (archiving) archive.mutate(archiving); }}
+            >
+              Archivia
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   ) : null;
 
   const backButton = (
@@ -376,6 +591,9 @@ export default function Suppliers() {
   if (selectedId) {
     const supplier = suppliers.find((s) => s.id === selectedId) ?? null;
     const own = supplier ? entries.filter((e) => match(e)?.id === supplier.id) : [];
+    const status = supplierStatus(supplier);
+    const principal = supplier && status === "merged" ? principalOf(suppliers, supplier) : null;
+    const ownAliases = supplier ? aliases.filter((a) => a.supplier_id === supplier.id) : [];
     return (
       <>
         <PageHeader title={supplier?.name ?? "Fornitore"} subtitle="Scheda fornitore e storico ingressi merci" />
@@ -384,15 +602,54 @@ export default function Suppliers() {
           <Card className="p-8 text-center text-sm text-muted-foreground">Fornitore non trovato.</Card>
         ) : (
           <>
+            {status === "merged" && (
+              <Card className="p-4 mb-4 shadow-soft border-dashed">
+                <div className="font-semibold">Fornitore unito</div>
+                <div className="text-sm text-muted-foreground mt-1">
+                  Questo nome è stato unito a{" "}
+                  {principal && principal.id !== supplier.id ? (
+                    <button type="button" className="underline font-medium text-foreground" onClick={() => setParams({ id: principal.id })}>«{principal.name}»</button>
+                  ) : "un altro fornitore"}
+                  : i suoi ingressi sono lì e il nome resta come alias. La voce non è stata cancellata.
+                </div>
+              </Card>
+            )}
+            {status === "archived" && (
+              <Card className="p-4 mb-4 shadow-soft border-dashed">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <div className="font-semibold">Fornitore archiviato</div>
+                    <div className="text-sm text-muted-foreground mt-1">Non compare nella lista attiva né nei suggerimenti. Non è stato cancellato.</div>
+                  </div>
+                  <Button size="sm" className="gap-2" onClick={() => restore.mutate(supplier)} disabled={restore.isPending}>
+                    <ArchiveRestore size={14} /> Ripristina
+                  </Button>
+                </div>
+              </Card>
+            )}
             <Card className="p-4 mb-4 shadow-soft">
-              <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-start justify-between gap-3 mb-3 flex-wrap">
                 <div className="flex items-center gap-2 flex-wrap">
                   <div className="font-display font-semibold">Dati del fornitore</div>
-                  {isSupplierIncomplete(supplier) && <Badge variant="outline">Dati da completare</Badge>}
+                  {status === "active" && isSupplierIncomplete(supplier) && <Badge variant="outline">Dati da completare</Badge>}
                 </div>
-                <Button size="sm" variant="outline" className="gap-2" onClick={() => openEdit(supplier)}>
-                  <Pencil size={14} /> Modifica
-                </Button>
+                {status === "active" && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button size="sm" variant="outline" className="gap-2" onClick={() => openEdit(supplier)}>
+                      <Pencil size={14} /> Modifica
+                    </Button>
+                    {maintenance && (
+                      <>
+                        <Button size="sm" variant="outline" className="gap-2" onClick={() => openMerge(supplier.id)}>
+                          <GitMerge size={14} /> Unisci
+                        </Button>
+                        <Button size="sm" variant="outline" className="gap-2" onClick={() => askArchive(supplier)}>
+                          <Archive size={14} /> Archivia
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <Field label="Partita IVA" value={supplier.vat} />
@@ -406,10 +663,28 @@ export default function Suppliers() {
                 <div className="mt-3"><Field label="Note" value={supplier.notes} /></div>
               )}
             </Card>
-            <Card className="p-4 shadow-soft">
-              <div className="font-display font-semibold mb-3">Ingressi merci ({own.length})</div>
-              <EntriesList key={supplier.id} entries={own} />
-            </Card>
+            {ownAliases.length > 0 && (
+              <Card className="p-4 mb-4 shadow-soft">
+                <div className="font-display font-semibold">Altri nomi di questo fornitore (alias)</div>
+                <div className="text-xs text-muted-foreground mb-2">Un ingresso scritto con uno di questi nomi finisce da solo sotto «{supplier.name}».</div>
+                <ul className="space-y-1">
+                  {ownAliases.map((a) => (
+                    <li key={a.id ?? a.alias_name} className="text-sm flex items-center gap-2 flex-wrap">
+                      <span className="font-medium">{a.alias_name}</span>
+                      <Badge variant="outline" className="text-[10px]">{a.source === "merge" ? "Fornitore unito" : "Vecchio nome"}</Badge>
+                      {a.created_at && <span className="text-xs text-muted-foreground">dal {fmtDate(String(a.created_at).slice(0, 10))}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+            {maintenance && <SupplierHistory supplierId={supplier.id} />}
+            {status !== "merged" && (
+              <Card className="p-4 shadow-soft">
+                <div className="font-display font-semibold mb-3">Ingressi merci ({own.length})</div>
+                <EntriesList key={supplier.id} entries={own} />
+              </Card>
+            )}
           </>
         )}
         {dialog}
@@ -439,6 +714,11 @@ export default function Suppliers() {
 
   // ---- Lista
   const empty = items.length === 0 && legacy.length === 0;
+  const setView = (archived: boolean) => setParams((prev) => {
+    const p = new URLSearchParams(prev);
+    if (archived) p.set("vista", "archiviati"); else p.delete("vista");
+    return p;
+  }, { replace: true });
   return (
     <>
       <PageHeader
@@ -467,15 +747,73 @@ export default function Suppliers() {
             className="pl-9"
           />
         </div>
+        {maintenance && (
+          <div className="flex items-center gap-2 mt-3" role="group" aria-label="Vista">
+            <Button size="sm" variant={showArchived ? "outline" : "default"} onClick={() => setView(false)}>
+              Attivi ({overview.items.length})
+            </Button>
+            <Button size="sm" variant={showArchived ? "default" : "outline"} onClick={() => setView(true)}>
+              Archiviati ({overview.archived.length})
+            </Button>
+          </div>
+        )}
       </Card>
+
+      {!loading && !failed && !maintenance && (
+        <Card className="p-3 mb-4 text-xs text-muted-foreground">
+          Unisci, Archivia e i nomi alternativi (alias) saranno disponibili dopo l'aggiornamento del database.
+        </Card>
+      )}
+
+      {!loading && !failed && !showArchived && duplicates.length > 0 && (
+        <Card className="p-4 mb-4 shadow-soft">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <div className="font-display font-semibold">Possibili doppioni da verificare ({duplicates.length})</div>
+              <div className="text-xs text-muted-foreground mt-0.5">
+                Sono solo suggerimenti: nomi simili possono essere aziende diverse. Nulla viene unito senza la tua conferma.
+              </div>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => setDuplicatesOpen((o) => !o)}>
+              {duplicatesOpen ? "Nascondi" : "Mostra"}
+            </Button>
+          </div>
+          {duplicatesOpen && (
+            <ul className="mt-3 space-y-2">
+              {duplicates.map((d) => (
+                <li key={pairKey(d.a.id, d.b.id)} className="rounded-lg border p-3">
+                  <div className="text-sm">
+                    <span className="font-semibold">{d.a.name}</span>
+                    <span className="text-xs text-muted-foreground"> ({totals.get(d.a.id) ?? 0} ingressi)</span>
+                    <span className="mx-2 text-muted-foreground">e</span>
+                    <span className="font-semibold">{d.b.name}</span>
+                    <span className="text-xs text-muted-foreground"> ({totals.get(d.b.id) ?? 0} ingressi)</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-0.5">Possibile doppione da verificare · {d.reasons.join(" · ")}</div>
+                  <div className="flex items-center gap-2 mt-2 flex-wrap">
+                    <Button size="sm" variant="outline" className="gap-2" onClick={() => openMerge(d.a.id, d.b.id)}>
+                      <GitMerge size={14} /> Verifica e unisci
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => ignore.mutate({ a: d.a.id, b: d.b.id })} disabled={ignore.isPending}>
+                      Sono fornitori diversi
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
       {loading ? loadingBox : failed ? errorBox : empty ? (
         <Card className="p-8 text-center">
           <Building2 className="mx-auto mb-3 text-muted-foreground" size={32} />
           <div className="text-sm text-muted-foreground">
-            {suppliers.length === 0 && overview.legacy.length === 0
-              ? "Nessun fornitore presente. Registra un ingresso merci o aggiungi un fornitore per iniziare."
-              : "Nessun fornitore corrisponde alla ricerca."}
+            {q
+              ? "Nessun fornitore corrisponde alla ricerca."
+              : showArchived
+                ? "Nessun fornitore archiviato."
+                : "Nessun fornitore presente. Registra un ingresso merci o aggiungi un fornitore per iniziare."}
           </div>
         </Card>
       ) : (
@@ -493,7 +831,9 @@ export default function Suppliers() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold truncate">{s.name}</span>
-                        {isSupplierIncomplete(s) && <Badge variant="outline" className="text-[10px]">Dati da completare</Badge>}
+                        {showArchived
+                          ? <Badge variant="outline" className="text-[10px]">Archiviato</Badge>
+                          : isSupplierIncomplete(s) && <Badge variant="outline" className="text-[10px]">Dati da completare</Badge>}
                       </div>
                       <div className="text-xs text-muted-foreground mt-0.5">
                         {[place, s.vat ? `P.IVA ${s.vat}` : "", contacts].filter(Boolean).join(" · ") || "Nessun dato aziendale inserito"}

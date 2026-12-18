@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   buildSupplierOverview, checkEmail, checkVat, ensureSupplier, findNameCollision,
-  isSupplierIncomplete, supplierAddressLine, supplierContactsLine, type SupplierRef, type SupplierStore,
+  isSupplierIncomplete, resolveSupplierByName, supplierAddressLine, supplierContactsLine, supplierMatcher,
+  type Supplier, type SupplierAlias, type SupplierRef, type SupplierStore,
 } from "@/lib/suppliers";
 import { cleanSupplierName } from "@/lib/supplierNames";
 
@@ -193,6 +194,74 @@ describe("buildSupplierOverview (lista fornitori e sezione del pacchetto ASL)", 
   });
 
   it("anagrafica e ingressi vuoti", () => {
-    expect(buildSupplierOverview([], [])).toEqual({ items: [], legacy: [], withoutSupplier: 0 });
+    expect(buildSupplierOverview([], [])).toEqual({ items: [], archived: [], legacy: [], withoutSupplier: 0 });
+  });
+});
+
+describe("alias e fornitori uniti o archiviati (nessun doppione ricreato)", () => {
+  const list: Supplier[] = [
+    { id: "p", name: "Di Somma" },
+    { id: "m", name: "Disomma", status: "merged", merged_into_supplier_id: "p" },
+    { id: "a", name: "Vecchio Caseificio", status: "archived" },
+    { id: "t", name: "Tommaso" },
+  ];
+  const aliases: SupplierAlias[] = [
+    { supplier_id: "p", alias_name: "Disomma", source: "merge" },
+    { supplier_id: "t", alias_name: "Tomaso  Carni", source: "rename" },
+  ];
+  const storeWith = (rows: Supplier[], al: SupplierAlias[]) => {
+    const created: string[] = [];
+    const store: SupplierStore = {
+      list: async () => rows,
+      aliases: async () => al,
+      create: async (name) => { created.push(name); return { id: "new", name }; },
+    };
+    return { store, created };
+  };
+
+  it("un ingresso con il nome di un fornitore unito va sotto il principale, con il nome del principale", async () => {
+    const { store, created } = storeWith(list, []);
+    expect(await ensureSupplier(store, "  DISOMMA ")).toEqual({ id: "p", name: "Di Somma" });
+    expect(created).toEqual([]);
+  });
+
+  it("un ingresso con un vecchio nome (alias) va sotto lo stesso fornitore, senza crearne uno nuovo", async () => {
+    const { store, created } = storeWith(list, aliases);
+    expect(await ensureSupplier(store, "tomaso carni")).toEqual({ id: "t", name: "Tommaso" });
+    expect(created).toEqual([]);
+  });
+
+  it("un ingresso con il nome di un fornitore archiviato riusa quello (torna attivo al salvataggio)", async () => {
+    const { store, created } = storeWith(list, aliases);
+    expect(await ensureSupplier(store, "vecchio caseificio")).toEqual({ id: "a", name: "vecchio caseificio" });
+    expect(resolveSupplierByName(list, aliases, "Vecchio Caseificio")).toMatchObject({ via: "name", reactivates: true });
+    expect(created).toEqual([]);
+  });
+
+  it("un nome davvero nuovo crea ancora il fornitore", async () => {
+    const { store, created } = storeWith(list, aliases);
+    expect(await ensureSupplier(store, "Nuovo Fornitore")).toEqual({ id: "new", name: "Nuovo Fornitore" });
+    expect(created).toEqual(["Nuovo Fornitore"]);
+  });
+
+  it("il nome di un altro fornitore o un suo alias è una collisione, e rimanda al principale", () => {
+    expect(findNameCollision(list, "t", "disomma", aliases)?.id).toBe("p");
+    expect(findNameCollision(list, "p", "Tomaso Carni", aliases)?.id).toBe("t");
+    expect(findNameCollision(list, "t", "Tomaso Carni", aliases)).toBeNull();
+  });
+
+  it("lista e pacchetto ASL: solo i principali attivi, gli ingressi del fornitore unito sono del principale", () => {
+    const entries = [
+      { supplier_id: "p", supplier_name: "Di Somma", document_date: "2026-10-01" },
+      { supplier_id: "m", supplier_name: "Disomma", document_date: "2026-11-05" },
+      { supplier_id: null, supplier_name: "disomma", document_date: "2026-11-06" },
+      { supplier_id: null, supplier_name: "Tomaso Carni", document_date: "2026-11-07" },
+    ];
+    const o = buildSupplierOverview(list, entries, aliases);
+    expect(o.items.map((i) => [i.supplier.name, i.total])).toEqual([["Di Somma", 3], ["Tommaso", 1]]);
+    expect(o.items.find((i) => i.supplier.id === "p")?.last_date).toBe("2026-11-06");
+    expect(o.archived.map((i) => [i.supplier.name, i.total])).toEqual([["Vecchio Caseificio", 0]]);
+    expect(o.legacy).toEqual([]);
+    expect(supplierMatcher(list, aliases)({ supplier_id: "m" })?.id).toBe("p");
   });
 });
