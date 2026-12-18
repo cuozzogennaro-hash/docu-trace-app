@@ -1,52 +1,101 @@
-# Dialogo «Che tipo di attività hai?»: analisi e correzione
+# Pacchetto ASL: taglio a 1000 righe — audit e piano di correzione
 
-## 1. Dove compare, con quale condizione, dove si salva
-- Il dialogo è in `src/components/ActivityProfileDialog.tsx`. Viene montato in `src/components/AppShell.tsx` (riga 321) con `allowDismiss={false}`, che blocca X, Esc e il click fuori.
-- Si apre da `AppShell.tsx` (righe 102-107), quando `user && !profile`, dopo 400 ms.
-- `profile` viene da `src/hooks/useActivityProfile.tsx`, che legge **solo `localStorage`, chiave `haccp.activityProfile`**. Non c'è nessuna tabella né colonna nel database.
-- La scelta viene salvata nello stesso `localStorage` (`setProfile`). Si può modificare anche da Impostazioni › Profilo attività (`src/components/settings/ActivityProfileTab.tsx`).
-- **Causa del caso segnalato:** la scelta vale per il singolo browser o dispositivo. Un'azienda con dati reali la rivede su ogni nuovo dispositivo o browser, dopo aver cancellato i dati del browser o nell'app installata. Lo stesso vale per chi ha già scelto altrove.
+Solo lettura eseguita: `src/pages/Reports.tsx`, `src/hooks/useClosures.tsx`, `src/hooks/useCompany.tsx` e un conteggio aggregato sul database. Nessun file dell'app, nessun dato e nessuna migration toccati.
 
-## 2. Chi lo vede
-- Lo vede chiunque abbia una sessione da titolare (`user`) su quel dispositivo, anche se sopra è attiva una sessione operatore, perché la condizione non guarda `operator`.
-- Un operatore che accede da solo, senza sessione del titolare, non lo vede.
-- Chiunque lo veda può salvare: non servono permessi, visto che si scrive solo nel browser. Quindi un operatore davanti al dispositivo del titolare può scegliere al posto suo.
-- Chiudere la scheda o fare logout non salva nulla. Al prossimo accesso sullo stesso dispositivo il dialogo ricompare.
+## 1. Query del pacchetto ASL (`generateAslPackage`, `Reports.tsx` righe 1204-1427)
 
-## 3. Cosa dipende dal tipo di attività (punti reali nel codice)
-Se il tipo non è impostato (`null`):
-- **Menu** (`AppShell.tsx` righe 137-150): con `visibleRoutes = null` si vedono **tutte** le voci. Non si rompe niente, c'è solo qualche voce in più.
-- **Etichette delle voci** (`productionLabel`, `recurringLabel`): mostrano «Lavorazioni» e «Lavorazioni ricorrenti».
-- **Archivio** (`src/pages/Archive.tsx` riga 106, `archiveProductsLabel`): la scheda si chiama «Prodotti».
-- **Produzione** (`src/pages/Production.tsx` righe 41-90 e 446-449): si comporta come un laboratorio. Niente filtro sul reparto Cucina, stesso sottotitolo e stessi pulsanti di Lavorazioni.
-- **Reparto Cucina** (`AppShell.tsx` righe 110-131): non viene creato in automatico.
-- Registri, etichette di stampa, report e pacchetto ispezione **non usano** il tipo di attività: nessun file al di fuori di quelli sopra lo legge.
+Nessuna delle query di contenuto ha `.limit()` o `.range()`. Tutte filtrano `user_id = utente`. Tutte scartano `error` (`const { data } = await ...; data ?? []`).
 
-Conclusione: senza scelta l'app funziona. Mostra solo il menu completo e i nomi da laboratorio, quindi rimandare la scelta è sicuro.
+| Funzione (riga) | Tabella | Filtro data | Ordinamento | Righe reali trimestre ott-dic / anno 2026 (account più grande) | Supera 1000? |
+|---|---|---|---|---|---|
+| `fetchSanitations` (287) | `sanitations` | `event_date >= start`, `< end` | solo `event_date` (nessun tie-breaker) | 1267 / 3447 | **sì, già nel trimestre** |
+| `fetchTemperatures` (276) | `temperatures` | `event_date` | `event_date`, `recorded_at` | 817 / 2183 | anno sì, trimestre vicino |
+| `fetchProduction` (310) | `products` | `production_date` | solo `production_date` | 802 / 2255 | anno sì, trimestre vicino |
+| `fetchIncoming` (320) | `raw_materials` | `created_at` con `T00:00:00` | `created_at` | 309 / 1022 | anno sì |
+| `fetchBlastChillings` (340) | `blast_chillings` | `started_at` | `started_at` | 2 / 2 | oggi no |
+| `fetchHolding` (350) | `holding_records` | `recorded_at` | `recorded_at` | 0 / 4 | oggi no |
+| `fetchOilChecks` (360) | `oil_checks` | `checked_at` | `checked_at` | nessuna riga | oggi no |
+| `fetchPreparations` (370) | `preparations` | `prepared_at` | `prepared_at` | 2 / 2 | oggi no |
+| `fetchNonConformities` (615) | `non_conformities` | rilevate nel periodo oppure aperte prima di `end` | `detected_at` | 3 in totale | oggi no |
+| `fetchOutOfServiceAssets` (643) | `non_conformities` + `assets` (655) | sovrapposte al periodo | `detected_at` | poche | no |
+| `fetchOperatorsList` (590) | `operators` | nessuno | `name` | anagrafica | no |
+| `fetchAssetsList` (599) | `assets` | nessuno | `name` | anagrafica | no |
+| `fetchSuppliersList` (607) | `suppliers` | nessuno | `name` | anagrafica | improbabile |
+| `maskOperators` (298) | `operators` | `id in (...)` | — | secondaria | no |
+| `attachDepartments` (331) | `departments` | `id in (...)` | — | secondaria | no |
+| `loadClosures` (`useClosures.tsx` 34-35) | `closure_weekly_rules`, `closure_periods` | nessuno | `valid_from` / `start_date` | poche | no |
+| `useCompany` (36) | `company_settings` | — | — | 1 riga | no |
 
-## 4. Correzione minima proposta
-- In `AppShell.tsx` passare `allowDismiss` (cioè `true`). X, Esc e click fuori torneranno a chiudere il dialogo.
-- In `ActivityProfileDialog.tsx` aggiungere il pulsante «Decidi più tardi», che chiude il dialogo.
-- Rimando: salvare in `sessionStorage` un segnale «rimandato», così il dialogo non riappare a ogni cambio di pagina nella stessa sessione. Ricomparirà al prossimo accesso o alla riapertura della scheda. Non viene salvato nessun tipo di default.
-- Mostrare il dialogo solo con sessione titolare **e senza operatore attivo**: aggiungere `!operator` alla condizione.
-- Promemoria non bloccante: un piccolo banner in Dashboard («Imposta il tipo di attività per personalizzare il menu») con un pulsante che porta a Impostazioni › Profilo attività. Il banner è visibile finché `profile` è `null` e solo al titolare.
-- In Impostazioni la scelta è già modificabile: non cambia nulla.
+Altri punti:
+- Scadenze: non presente come sezione/query nel pacchetto.
+- Foto DDT: nessuna query; `fetchIncoming` non seleziona `document_image_url`, quindi il filtro alla riga 1329 non trova mai nulla (più `.slice(0, 30)`). Difetto separato, fuori da questa correzione.
+- Unico `.limit()` in tutto il file: `.limit(50)` alla riga 127, sull'elenco «Pacchetti ASL archiviati» (`asl_packages`). Non riguarda il contenuto del PDF.
+- I report singoli (`generate`, riga 1431) usano gli stessi `fetch…`: hanno lo stesso taglio.
 
-Rischio da sapere: finché la scelta resta nel browser, chi usa più dispositivi rivedrà il dialogo o il banner su ognuno. Ora però non resta più bloccato. Per risolverlo davvero serve salvare la scelta nel database (vedi Idee opzionali).
+## 2. Causa del taglio
 
-## 5. File, database, rischi
-- File toccati: `src/components/AppShell.tsx`, `src/components/ActivityProfileDialog.tsx`, `src/pages/Dashboard.tsx` (banner).
-- Nessuna migration, nessuna modifica a regole di accesso o policy, nessun dato toccato.
-- **Aziende che hanno già scelto:** su quel dispositivo non cambia nulla.
-- **Aziende che non hanno ancora scelto:** possono chiudere il dialogo e vedono il menu completo con il banner.
+Limite predefinito di 1000 righe per risposta dell'API dati, **non** un limite scritto nel codice: `fetchSanitations` (righe 288-294) fa una sola richiesta senza `.range()`.
 
-## 6. Piano di verifica (in anteprima, con l'account demo, mai sull'app pubblicata)
-1. Tipo non impostato (`localStorage` vuoto): il dialogo compare, e X, Esc, click fuori e «Decidi più tardi» lo chiudono. La navigazione funziona e il banner è visibile.
-2. Rimando: cambiando pagina il dialogo non ricompare. Dopo una nuova scheda o un nuovo accesso ricompare.
-3. Dopo una scelta e il ricaricamento della pagina: niente dialogo, niente banner, menu filtrato.
-4. Modifica da Impostazioni: il menu e le etichette si aggiornano.
-5. Sessione operatore attiva: nessun dialogo e nessun banner.
-6. Tipo già salvato: comportamento identico a oggi.
+Riscontro sui dati reali (trimestre 01/10-31/12/2026, stesso account): 1267 sanificazioni, di cui 1006 fino al 30/11 e 261 in dicembre. Con ordinamento crescente la risposta si ferma alla riga 1000: tutto dicembre manca e mancano anche **6 righe del 30/11**. La sintesi dice 1000 perché `computeSummary` (riga 1270) conta l'array già tagliato.
 
-## Idee opzionali (non incluse)
-Salvare il tipo di attività per azienda nel database (nuova colonna in `company_settings`, con migration), per avere la stessa scelta su tutti i dispositivi. Per chi l'ha già scelta, il valore verrebbe copiato una volta dal browser.
+Non verificato da qui: il valore esatto del tetto impostato sul backend (non leggibile); le 1000 righe esatte e l'assenza di limiti nel codice sono coerenti con il valore predefinito.
+
+## 3. Correzione minima
+
+Nuovo file `src/lib/fetchAllPages.ts`, piccolo e senza dipendenze dal PDF:
+
+```text
+fetchAllPages(buildQuery, { pageSize = 1000 })
+  buildQuery() -> query già filtrata e ordinata (ricostruita a ogni pagina)
+  pagina 1: .range(0, pageSize-1) con count "exact"  -> totale atteso
+  pagine successive: .range(from, from+pageSize-1), from avanza delle righe ricevute
+  stop: righe raccolte >= totale, oppure pagina vuota
+  errore in qualunque pagina -> throw
+  a fine lettura: righe raccolte != totale -> una sola rilettura completa, poi throw
+```
+
+Applicazione in `Reports.tsx`:
+- Con paginazione e tie-breaker `.order("id")` in coda all'ordinamento attuale: `fetchSanitations`, `fetchTemperatures`, `fetchProduction`, `fetchIncoming`, `fetchBlastChillings`, `fetchHolding`, `fetchOilChecks`, `fetchPreparations`, `fetchNonConformities`, `fetchOutOfServiceAssets`, `fetchSuppliersList`, `fetchAssetsList`, `fetchOperatorsList`.
+- Solo controllo errore (throw), senza paginazione: `maskOperators`, `attachDepartments`, lettura `assets` alla riga 655, e `loadClosures` nel pacchetto (oggi un errore lì fa sparire le righe «Attività chiusa»).
+- `id` serve solo per ordinare: non va aggiunto alle colonne selezionate, quindi tabelle e colonne del PDF restano identiche.
+
+Perché `.limit(10000)` non basta: il tetto è applicato dal server; una richiesta di 10000 righe ne riceve comunque al massimo 1000, senza errore. Il risultato sarebbe identico a oggi.
+
+## 4. Controlli anti-troncamento
+
+- Totale `count: "exact"` con gli stessi filtri, confrontato con le righe scaricate, per ogni registro.
+- Errore o differenza: `generateAslPackage` si ferma prima di disegnare, archiviare e scaricare. Messaggio: «Pacchetto non generato: lettura incompleta del registro <nome> (<scaricate> di <attese>). Riprova.» Nessun PDF, nessuna riga in `asl_packages`.
+- Stesso comportamento per i report singoli (`generate`).
+- `computeSummary` resta invariata: riceve gli array completi, quindi sintesi e righe coincidono.
+- Nessun testo, colonna o layout del PDF cambia.
+
+## 5. Rischi collaterali
+
+- Duplicati/mancanti tra pagine: oggi `sanitations` e `products` ordinano solo per data, con decine di righe uguali per giorno; senza tie-breaker su `id` il confine tra pagine non è stabile. Coperto dal punto 3.
+- Registrazione inserita durante la lettura: il totale può cambiare tra le pagine; coperto da una rilettura, poi errore.
+- Prestazioni: anno intero circa 8900 righe, circa 12 richieste al posto di 4; pagine in sequenza per registro, registri in parallelo come oggi.
+- Memoria e tempo PDF: generazione nel browser con `jspdf-autotable`; un anno produce alcune centinaia di pagine. Su telefono può richiedere parecchi secondi; nessun timeout server perché non c'è server. Da misurare in verifica, non stimato qui.
+- Archiviazione: il PDF annuale è più grande; il caricamento resta «best-effort» (riga 1389) e in caso di errore avvisa senza bloccare il download.
+- Foto DDT: nessun impatto, perché oggi non vengono mai allegate.
+- Non corretti in questo intervento: filtri `T00:00:00` in UTC, «Ultimo mese», foto DDT, giorni aperti senza registrazioni.
+
+## 6. Verifica senza toccare l'account reale
+
+1. Test unitari `src/test/fetchAllPages.test.ts` con una finta query in memoria (nessun database):
+   - 1267 righe, pagine da 1000: restituite 1267, due richieste, ultime righe comprese;
+   - 1000 righe esatte e 2000 esatte: nessuna riga persa né richiesta infinita;
+   - risposta più corta della pagina richiesta (tetto server più basso): prosegue fino al totale;
+   - errore alla seconda pagina: eccezione, nessun risultato parziale;
+   - totale diverso dalle righe: una rilettura, poi eccezione;
+   - 0 righe: array vuoto senza errore.
+2. Suite completa, typecheck e build con numeri reali.
+3. Confronto in sola lettura: conteggio SQL per registro e periodo (oggi 1267 sanificazioni, 261 in dicembre, 1006 fino al 30/11) contro i numeri della sintesi del nuovo PDF.
+4. Prova a schermo: serve un'utenza con più di 1000 righe. Creare dati di prova scriverebbe sul database condiviso, e generare il pacchetto dall'account reale aggiunge una riga e un file all'archivio pacchetti. Entrambe richiedono l'ok di Gennaro; senza ok la prova si ferma ai punti 1-3 e la rigenerazione la fa Gennaro: attesi dicembre presente, 30/11 completo, totale sanificazioni uguale al conteggio del punto 3.
+
+## File toccati in fase di build
+
+- nuovo `src/lib/fetchAllPages.ts`
+- nuovo `src/test/fetchAllPages.test.ts`
+- `src/pages/Reports.tsx` (solo le funzioni `fetch…`, `maskOperators`, `attachDepartments`, lettura chiusure e messaggio d'errore)
+
+Nessuna migration, nessuna funzione backend, nessuna pubblicazione.
