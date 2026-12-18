@@ -19,6 +19,7 @@ import { loadClosures } from "@/hooks/useClosures";
 import { closedDaysWithoutRecords, closedPdfNote, type ClosureData } from "@/lib/closures";
 import { romeToday } from "@/lib/backfillWindow";
 import { getTemperatureOutcome } from "@/lib/temperatureRange";
+import { fetchAllPages, readError } from "@/lib/fetchAllPages";
 
 type ReportKey =
   | "temperatures"
@@ -273,109 +274,126 @@ export default function Reports() {
     doc.line(pageW - 14 - 76, y + 10, pageW - 14, y + 10);
   }
 
+  // Chiusure per i report: un errore di lettura ferma il report, invece di far sparire le righe «Attività chiusa».
+  async function reportClosures(): Promise<ClosureData> {
+    const res = await loadClosures({ userId: user!.id });
+    if (res.status === "error") throw readError("Giorni di chiusura");
+    return res.data;
+  }
+
   async function fetchTemperatures(start: string, end: string) {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Registro temperature", () => supabase
       .from("temperatures")
       .select("event_date, recorded_at, temperature, operator, operator_id, notes, assets:asset_id(name, target_temp_min, target_temp_max)")
       .eq("user_id", user!.id)
       .gte("event_date", start)
       .lt("event_date", end)
       .order("event_date", { ascending: true })
-      .order("recorded_at", { ascending: true });
-    return await maskOperators(data ?? []);
+      .order("recorded_at", { ascending: true })
+      .order("id", { ascending: true }));
+    return await maskOperators(data);
   }
   async function fetchSanitations(start: string, end: string) {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Registro sanificazioni", () => supabase
       .from("sanitations")
       .select("event_date, recorded_at, operator, operator_id, product_used, notes, assets:asset_id(name)")
       .eq("user_id", user!.id)
       .gte("event_date", start)
       .lt("event_date", end)
-      .order("event_date", { ascending: true });
-    return await maskOperators(data ?? []);
+      .order("event_date", { ascending: true })
+      .order("id", { ascending: true }));
+    return await maskOperators(data);
   }
 
   async function maskOperators(rows: any[]) {
     if (!rows.length) return rows;
     const ids = Array.from(new Set(rows.map((r) => r.operator_id).filter(Boolean)));
     if (!ids.length) return rows;
-    const { data: ops } = await supabase
+    const { data: ops, error } = await supabase
       .from("operators")
       .select("id, hide_in_reports")
       .in("id", ids);
+    if (error) throw readError("Operatori", error.message);
     const hidden = new Set((ops ?? []).filter((o: any) => o.hide_in_reports).map((o: any) => o.id));
     if (!hidden.size) return rows;
     return rows.map((r) => (r.operator_id && hidden.has(r.operator_id) ? { ...r, operator: "Amministratore" } : r));
   }
   async function fetchProduction(start: string, end: string) {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Registro produzioni", () => supabase
       .from("products")
       .select("name, production_date, internal_lot, notes, preservation_type, department_id")
       .eq("user_id", user!.id)
       .gte("production_date", start)
       .lt("production_date", end)
-      .order("production_date", { ascending: true });
-    return await attachDepartments(data ?? []);
+      .order("production_date", { ascending: true })
+      .order("id", { ascending: true }));
+    return await attachDepartments(data);
   }
   async function fetchIncoming(start: string, end: string) {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Registro ingresso merci", () => supabase
       .from("raw_materials")
       .select("created_at, document_date, document_number, supplier_name, product_name, internal_lot, supplier_lot, quantity, expiry_date, category, department_id")
       .eq("user_id", user!.id)
       .gte("created_at", `${start}T00:00:00`)
       .lt("created_at", `${end}T00:00:00`)
-      .order("created_at", { ascending: true });
-    return await attachDepartments(data ?? []);
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true }));
+    return await attachDepartments(data);
   }
 
   async function attachDepartments(rows: any[]) {
     if (!rows.length) return rows;
     const ids = Array.from(new Set(rows.map((r) => r.department_id).filter(Boolean)));
     if (!ids.length) return rows;
-    const { data: deps } = await supabase.from("departments").select("id, name").in("id", ids);
+    const { data: deps, error } = await supabase.from("departments").select("id, name").in("id", ids);
+    if (error) throw readError("Reparti", error.message);
     const map = new Map((deps ?? []).map((d: any) => [d.id, d.name]));
     return rows.map((r) => ({ ...r, departments: r.department_id ? { name: map.get(r.department_id) ?? "—" } : null }));
   }
 
   async function fetchBlastChillings(start: string, end: string) {
-    const { data } = await (supabase as any)
+    const data = await fetchAllPages<any>("Registro abbattimenti", () => (supabase as any)
       .from("blast_chillings")
       .select("started_at, ended_at, product_name, cycle_type, temp_start, temp_end, outcome, notes, assets:asset_id(name)")
       .eq("user_id", user!.id)
       .gte("started_at", `${start}T00:00:00`)
       .lt("started_at", `${end}T00:00:00`)
-      .order("started_at", { ascending: true });
-    return (data ?? []) as any[];
+      .order("started_at", { ascending: true })
+      .order("id", { ascending: true }));
+    return data;
   }
   async function fetchHolding(start: string, end: string) {
-    const { data } = await (supabase as any)
+    const data = await fetchAllPages<any>("Registro mantenimento caldo/freddo", () => (supabase as any)
       .from("holding_records")
       .select("recorded_at, product_name, mode, temperature, outcome, notes, assets:asset_id(name)")
       .eq("user_id", user!.id)
       .gte("recorded_at", `${start}T00:00:00`)
       .lt("recorded_at", `${end}T00:00:00`)
-      .order("recorded_at", { ascending: true });
-    return (data ?? []) as any[];
+      .order("recorded_at", { ascending: true })
+      .order("id", { ascending: true }));
+    return data;
   }
   async function fetchOilChecks(start: string, end: string) {
-    const { data } = await (supabase as any)
+    const data = await fetchAllPages<any>("Registro controllo olio frittura", () => (supabase as any)
       .from("oil_checks")
       .select("checked_at, fryer_name, action, polar_compounds, outcome, notes, assets:asset_id(name)")
       .eq("user_id", user!.id)
       .gte("checked_at", `${start}T00:00:00`)
       .lt("checked_at", `${end}T00:00:00`)
-      .order("checked_at", { ascending: true });
-    return (data ?? []) as any[];
+      .order("checked_at", { ascending: true })
+      .order("id", { ascending: true }));
+    return data;
   }
   async function fetchPreparations(start: string, end: string) {
-    const { data } = await (supabase as any)
+    const data = await fetchAllPages<any>("Registro preparazioni", () => (supabase as any)
       .from("preparations")
       .select("prepared_at, name, storage_type, internal_expiry, ingredients_text, notes")
       .eq("user_id", user!.id)
       .gte("prepared_at", `${start}T00:00:00`)
       .lt("prepared_at", `${end}T00:00:00`)
-      .order("prepared_at", { ascending: true });
-    return (data ?? []) as any[];
+      .order("prepared_at", { ascending: true })
+      .order("id", { ascending: true }));
+    return data;
   }
 
   function tempTable(doc: jsPDF, rows: any[], startY: number = 36) {
@@ -588,32 +606,35 @@ export default function Reports() {
   // ====================== ASL PACKAGE ======================
 
   async function fetchOperatorsList() {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Anagrafica operatori", () => supabase
       .from("operators")
       .select("name, role, is_active, is_admin, created_at")
       .eq("user_id", user!.id)
       .eq("hide_in_reports", false)
-      .order("name");
-    return (data ?? []) as any[];
+      .order("name")
+      .order("id", { ascending: true }));
+    return data;
   }
   async function fetchAssetsList() {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Attrezzature", () => supabase
       .from("assets")
       .select("name, asset_type, target_temp_min, target_temp_max, cleaning_product, department_id")
       .eq("user_id", user!.id)
-      .order("name");
-    return await attachDepartments(data ?? []);
+      .order("name")
+      .order("id", { ascending: true }));
+    return await attachDepartments(data);
   }
   async function fetchSuppliersList() {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Elenco fornitori", () => supabase
       .from("suppliers")
       .select("name, vat")
       .eq("user_id", user!.id)
-      .order("name");
-    return (data ?? []) as any[];
+      .order("name")
+      .order("id", { ascending: true }));
+    return data;
   }
   async function fetchNonConformities(start: string, end: string) {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Non conformità", () => supabase
       .from("non_conformities")
       .select("detected_at, area, severity, status, title, description, corrective_action, resolved_at, asset_id, assets:asset_id(name)")
       .eq("user_id", user!.id)
@@ -621,8 +642,9 @@ export default function Reports() {
       .or(
         `and(detected_at.gte.${start}T00:00:00,detected_at.lt.${end}T00:00:00),and(status.eq.open,detected_at.lt.${end}T00:00:00)`
       )
-      .order("detected_at", { ascending: true });
-    return (data ?? []) as any[];
+      .order("detected_at", { ascending: true })
+      .order("id", { ascending: true }));
+    return data;
   }
 
   function normalizeAssetLookup(value: string | null | undefined) {
@@ -641,22 +663,24 @@ export default function Reports() {
   // Returns equipment that was "out of service" (NC overlapping the period), including older NCs saved without a linked asset.
   // Used to add red rows on temperature/sanitation pages explaining why measurements are missing.
   async function fetchOutOfServiceAssets(start: string, end: string) {
-    const { data } = await supabase
+    const data = await fetchAllPages<any>("Attrezzature fuori servizio", () => supabase
       .from("non_conformities")
       .select("asset_id, area, title, description, corrective_action, detected_at, resolved_at, status, assets:asset_id(name, target_temp_min, target_temp_max)")
       .eq("user_id", user!.id)
       // NC overlaps period: detected before end AND (still open OR resolved after start)
       .lt("detected_at", `${end}T00:00:00`)
       .or(`status.eq.open,resolved_at.gte.${start}T00:00:00`)
-      .order("detected_at", { ascending: true });
-    const rows = ((data ?? []) as any[]).filter((r) => r.asset_id || r.area === "attrezzatura");
+      .order("detected_at", { ascending: true })
+      .order("id", { ascending: true }));
+    const rows = (data as any[]).filter((r) => r.asset_id || r.area === "attrezzatura");
     if (!rows.some((r) => !r.assets && r.title)) return rows;
 
-    const { data: assets } = await supabase
+    const assets = await fetchAllPages<any>("Attrezzature", () => supabase
       .from("assets")
       .select("id, name, target_temp_min, target_temp_max")
-      .eq("user_id", user!.id);
-    const byName = new Map(((assets ?? []) as any[]).map((a) => [normalizeAssetLookup(a.name), a]));
+      .eq("user_id", user!.id)
+      .order("id", { ascending: true }));
+    const byName = new Map((assets as any[]).map((a) => [normalizeAssetLookup(a.name), a]));
 
     return rows.map((r) => {
       if (r.assets || !r.title) return r;
@@ -1228,7 +1252,7 @@ export default function Reports() {
         aslIncludeAnagrafiche ? fetchSuppliersList() : Promise.resolve([]),
         fetchOutOfServiceAssets(start, end),
       ]);
-      const closures = (await loadClosures({ userId: user.id })).data;
+      const closures = await reportClosures();
       const tempsWithOos = withClosedDayRows(withOutOfServiceTemperatureRows(temps, oosAssets, start, end), temps, start, end, closures);
       const sanitWithOos = withClosedDayRows(withOutOfServiceSanitationRows(sanit, oosAssets, start, end), sanit, start, end, closures);
 
@@ -1456,9 +1480,9 @@ export default function Reports() {
       };
 
       if (kind === "temperatures") {
-        await addSection("Registro temperature", async () => { const real = await fetchTemperatures(start, end); return withClosedDayRows(withOutOfServiceTemperatureRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, tempTable, false, true);
+        await addSection("Registro temperature", async () => { const real = await fetchTemperatures(start, end); return withClosedDayRows(withOutOfServiceTemperatureRows(real, oosAssets, start, end), real, start, end, await reportClosures()); }, tempTable, false, true);
       } else if (kind === "sanitations") {
-        await addSection("Registro sanificazioni", async () => { const real = await fetchSanitations(start, end); return withClosedDayRows(withOutOfServiceSanitationRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, sanitTable, false, true);
+        await addSection("Registro sanificazioni", async () => { const real = await fetchSanitations(start, end); return withClosedDayRows(withOutOfServiceSanitationRows(real, oosAssets, start, end), real, start, end, await reportClosures()); }, sanitTable, false, true);
       } else if (kind === "production") {
         await addSection("Registro produzioni", () => fetchProduction(start, end), productionTable);
       } else if (kind === "incoming") {
@@ -1477,8 +1501,8 @@ export default function Reports() {
         await addSection("Registro controllo olio frittura", () => fetchOilChecks(start, end), oilTable, true);
         await addSection("Registro preparazioni / mise en place", () => fetchPreparations(start, end), preparationsTable, true);
       } else if (kind === "full") {
-        await addSection("Registro temperature", async () => { const real = await fetchTemperatures(start, end); return withClosedDayRows(withOutOfServiceTemperatureRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, tempTable, false, true);
-        await addSection("Registro sanificazioni", async () => { const real = await fetchSanitations(start, end); return withClosedDayRows(withOutOfServiceSanitationRows(real, oosAssets, start, end), real, start, end, (await loadClosures({ userId: user.id })).data); }, sanitTable, true, true);
+        await addSection("Registro temperature", async () => { const real = await fetchTemperatures(start, end); return withClosedDayRows(withOutOfServiceTemperatureRows(real, oosAssets, start, end), real, start, end, await reportClosures()); }, tempTable, false, true);
+        await addSection("Registro sanificazioni", async () => { const real = await fetchSanitations(start, end); return withClosedDayRows(withOutOfServiceSanitationRows(real, oosAssets, start, end), real, start, end, await reportClosures()); }, sanitTable, true, true);
         await addSection("Registro produzioni", () => fetchProduction(start, end), productionTable, true);
         await addSection("Registro ingresso merci", () => fetchIncoming(start, end), incomingTable, true);
         await addSection("Registro abbattimenti", () => fetchBlastChillings(start, end), blastTable, true);

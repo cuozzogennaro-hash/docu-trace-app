@@ -1,2 +1,3 @@
 - [ ] Prima campagna pubblicitaria (brief → ricerca → canale → creatività → lancio)
 - [x] Promemoria push nei giorni di chiusura: funzione attivata (fail-open) e riga aggiunta in Impostazioni > Chiusure
+- [x] Report e pacchetto ASL: lettura completa dei registri oltre 1000 righe, errori di lettura mai silenziosi
