@@ -1,6 +1,5 @@
--- NON APPLICATA: in attesa dell'ok esplicito del titolare (database condiviso tra anteprima e produzione).
 -- Fornitori, Fase 2: scheda fornitore, anti-duplicato per azienda, collegamento automatico degli ingressi merce, riempimento dello storico.
--- Rieseguibile senza effetti doppi. Non cancella dati. Da applicare PRIMA di pubblicare il frontend della Fase 2.
+-- Rieseguibile senza effetti doppi. Non cancella dati.
 
 -- 1) Nome ripulito (spazi multipli ridotti a uno, niente spazi agli estremi; NULL se vuoto) e chiave di confronto (minuscolo).
 CREATE OR REPLACE FUNCTION public.supplier_clean_name(p_name text)

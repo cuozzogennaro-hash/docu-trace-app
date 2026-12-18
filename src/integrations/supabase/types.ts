@@ -1546,24 +1546,51 @@ export type Database = {
       }
       suppliers: {
         Row: {
+          address: string | null
+          city: string | null
+          contact_person: string | null
           created_at: string
+          email: string | null
+          fiscal_code: string | null
           id: string
           name: string
+          notes: string | null
+          phone: string | null
+          postal_code: string | null
+          province: string | null
           user_id: string
           vat: string | null
         }
         ComputedFields: never
         Insert: {
+          address?: string | null
+          city?: string | null
+          contact_person?: string | null
           created_at?: string
+          email?: string | null
+          fiscal_code?: string | null
           id?: string
           name: string
+          notes?: string | null
+          phone?: string | null
+          postal_code?: string | null
+          province?: string | null
           user_id: string
           vat?: string | null
         }
         Update: {
+          address?: string | null
+          city?: string | null
+          contact_person?: string | null
           created_at?: string
+          email?: string | null
+          fiscal_code?: string | null
           id?: string
           name?: string
+          notes?: string | null
+          phone?: string | null
+          postal_code?: string | null
+          province?: string | null
           user_id?: string
           vat?: string | null
         }
@@ -1931,6 +1958,8 @@ export type Database = {
       }
       super_admin_revoke_partner: { Args: { p_user_id: string }; Returns: Json }
       super_admin_traffic_overview: { Args: { p_days?: number }; Returns: Json }
+      supplier_clean_name: { Args: { p_name: string }; Returns: string }
+      supplier_name_key: { Args: { p_name: string }; Returns: string }
       touch_last_seen: { Args: Record<PropertyKey, never>; Returns: undefined }
       unaccent_safe: { Args: { input: string }; Returns: string }
     }

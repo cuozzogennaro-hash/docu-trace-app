@@ -29,6 +29,13 @@
       "when": 1797382826099,
       "tag": "0003_closure_days",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797635419015,
+      "tag": "0004_suppliers_phase2",
+      "breakpoints": true
     }
   ]
 }

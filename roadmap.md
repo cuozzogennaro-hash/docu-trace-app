@@ -3,4 +3,4 @@
 - [x] Report e pacchetto ASL: lettura completa dei registri oltre 1000 righe, errori di lettura mai silenziosi
 - [x] Fornitori (Fase 1): elenco del pacchetto ASL e pagina Fornitori ricavati dagli ingressi, nome ripulito al salvataggio
 - [x] Fornitori (Fase 2): lista fornitori con scheda, collegamento automatico negli ingressi, sezione fornitori del pacchetto ASL dall'anagrafica (codice pronto in anteprima)
-- [ ] Fornitori (Fase 2): applicare drizzle/pending/suppliers_phase2.sql al database condiviso — in attesa dell'ok esplicito del titolare; va applicata prima di pubblicare
+- [x] Fornitori (Fase 2): modifica al database applicata (migration 0004_suppliers_phase2) — storico collegato, resta la pubblicazione del frontend a cura del titolare
