@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import type jsPDF from "jspdf";
+import { loadPdfTools } from "@/lib/pdfTools";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useCompany } from "@/hooks/useCompany";
@@ -23,6 +23,8 @@ import { fetchAllPages, readError } from "@/lib/fetchAllPages";
 import { attachAssets, type AssetInfo } from "@/lib/attachAssets";
 import { buildSupplierOverview, supplierAddressLine, supplierContactsLine, type Supplier, type SupplierAlias, type SupplierOverview } from "@/lib/suppliers";
 import { fetchSupplierAliases } from "@/lib/supplierStore";
+
+let autoTable: typeof import("jspdf-autotable").default;
 
 type ReportKey =
   | "temperatures"
@@ -1266,7 +1268,9 @@ export default function Reports() {
     try {
       const { start, end, label } = aslPeriodRange(aslPeriodKind, aslCustomStart, aslCustomEnd);
       const logo = await logoDataUrl();
-      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+      const tools = await loadPdfTools();
+      autoTable = tools.autoTable;
+      const doc = new tools.jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
 
       // ---- COVER ----
       drawAslCover(doc, label, logo);
@@ -1507,7 +1511,9 @@ export default function Reports() {
     try {
       const { start, end, label } = monthRange(ym);
       const logo = await logoDataUrl();
-      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+      const tools = await loadPdfTools();
+      autoTable = tools.autoTable;
+      const doc = new tools.jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
 
       const oosAssets = await fetchOutOfServiceAssets(start, end);
       const addSection = async (

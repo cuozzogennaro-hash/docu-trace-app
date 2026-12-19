@@ -9,9 +9,8 @@ import { useCompany } from "@/hooks/useCompany";
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
 import { Label } from "@/components/ui/label";
-import jsPDF from "jspdf";
+import { loadPdfTools } from "@/lib/pdfTools";
 import { savePdfDocument, openHtmlDocument } from "@/lib/nativeShare";
-import autoTable from "jspdf-autotable";
 import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useDepartments } from "@/hooks/useDepartments";
@@ -465,6 +464,7 @@ export default function ProductDetail() {
 
   async function downloadPdf() {
     if (!product) return;
+    const { jsPDF, autoTable } = await loadPdfTools();
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
     doc.setFontSize(16);

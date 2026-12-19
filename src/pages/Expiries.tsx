@@ -12,8 +12,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertCircle, Package, Factory, ChefHat, PackageX, AlertTriangle, ExternalLink, ShieldAlert } from "lucide-react";
 import { FileDown } from "lucide-react";
 import { toast } from "sonner";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { loadPdfTools } from "@/lib/pdfTools";
 import { savePdfDocument } from "@/lib/nativeShare";
 import {
   computeProductExpiry,
@@ -297,6 +296,7 @@ export default function Expiries() {
         return;
       }
 
+      const { jsPDF, autoTable } = await loadPdfTools();
       const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
       const generatedAt = new Date().toLocaleString("it-IT");
 

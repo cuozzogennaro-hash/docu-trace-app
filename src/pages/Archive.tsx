@@ -18,8 +18,10 @@ import { useDepartments } from "@/hooks/useDepartments";
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
 import { useActivityProfile, archiveProductsLabel } from "@/hooks/useActivityProfile";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import type jsPDF from "jspdf";
+import { loadPdfTools } from "@/lib/pdfTools";
+
+let autoTable: typeof import("jspdf-autotable").default;
 
 type TableKey = "raw_materials" | "products" | "temperatures" | "sanitations" | "blast_chillings" | "holding_records";
 
@@ -297,13 +299,15 @@ const TABLE_BASE: any = {
   margin: { left: 14, right: 14 },
 };
 
-function generateDailyPdf(
+async function generateDailyPdf(
   date: string,
   deptGroups: { key: string; name: string; items: any[] }[],
   type: "temperatures" | "sanitations",
   company: any
 ) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const tools = await loadPdfTools();
+  autoTable = tools.autoTable;
+  const doc = new tools.jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const title = type === "temperatures" ? "Registro Temperature" : "Registro Sanificazioni";
   let startY = drawPdfHeader(doc, title, dayLabel(date), company);
 
@@ -346,11 +350,13 @@ function generateDailyPdf(
   doc.save(`${type === "temperatures" ? "temperature" : "sanificazioni"}_${date}.pdf`);
 }
 
-function generateMonthlyPdf(
+async function generateMonthlyPdf(
   month: string, rows: any[], type: "temperatures" | "sanitations", company: any,
   departments: { id: string; name: string }[],
 ) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const tools = await loadPdfTools();
+  autoTable = tools.autoTable;
+  const doc = new tools.jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const title = type === "temperatures" ? "Registro Temperature" : "Registro Sanificazioni";
   let startY = drawPdfHeader(doc, title, monthLabel(month), company);
   const byDay = groupByDay(rows);
@@ -405,13 +411,15 @@ function generateMonthlyPdf(
   doc.save(`${type === "temperatures" ? "temperature" : "sanificazioni"}_${month}.pdf`);
 }
 
-function generateRawMaterialsMonthlyPdf(
+async function generateRawMaterialsMonthlyPdf(
   monthKey: string,
   monthLbl: string,
   weeks: { label: string; items: any[] }[],
   company: any,
 ) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const tools = await loadPdfTools();
+  autoTable = tools.autoTable;
+  const doc = new tools.jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   let startY = drawPdfHeader(doc, "Registro Materie Prime", monthLbl, company);
   weeks.forEach((w) => {
     if (startY > 250) { doc.addPage(); startY = 20; }
@@ -449,7 +457,9 @@ async function generateProductsMonthlyPdf(
   company: any,
   title?: string,
 ) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const tools = await loadPdfTools();
+  autoTable = tools.autoTable;
+  const doc = new tools.jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const headerTitle = title ? `Registro ${title}` : "Registro Prodotti";
   let startY = drawPdfHeader(doc, headerTitle, monthLbl, company);
   // Fetch ingredients (raw material names) for all products in the PDF

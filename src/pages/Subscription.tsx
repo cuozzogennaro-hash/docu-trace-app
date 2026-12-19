@@ -11,7 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getPaddleEnvironment } from "@/lib/paddle";
 import { isInAppCheckoutBlocked } from "@/lib/platform";
 import { toast } from "sonner";
-import logoShield from "@/assets/logo-shield.png";
+import logoShield from "@/assets/logo-shield.png?w=128&format=webp";
 
 const FEATURES = [
   "Registrazione temperature, sanificazioni e abbattimenti",

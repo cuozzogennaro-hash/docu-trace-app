@@ -1,5 +1,4 @@
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { loadPdfTools } from "@/lib/pdfTools";
 import { supabase } from "@/integrations/supabase/client";
 
 function fmtDateTime(iso: string) {
@@ -77,6 +76,7 @@ export async function generateClientHaccpReport(
     throw new Error("Nessun registro disponibile per questo cliente.");
   }
 
+  const { jsPDF, autoTable } = await loadPdfTools();
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const generatedAt = new Date().toLocaleString("it-IT");
   const title = clientName || "Cliente";

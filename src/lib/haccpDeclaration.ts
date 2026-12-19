@@ -1,4 +1,5 @@
-import jsPDF from "jspdf";
+import type jsPDF from "jspdf";
+import { loadPdfTools } from "@/lib/pdfTools";
 import { savePdfDocument } from "@/lib/nativeShare";
 
 export type DeclarationCompany = {
@@ -66,6 +67,7 @@ export async function generateHaccpDeclarationPdf(
   company: DeclarationCompany,
   input: DeclarationInput,
 ): Promise<void> {
+  const { jsPDF } = await loadPdfTools();
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();

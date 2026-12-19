@@ -9,8 +9,7 @@ import { toast } from "sonner";
 import { useCompany } from "@/hooks/useCompany";
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { loadPdfTools } from "@/lib/pdfTools";
 import { savePdfDocument } from "@/lib/nativeShare";
 
 export default function RawMaterialDetail() {
@@ -82,6 +81,7 @@ export default function RawMaterialDetail() {
   async function downloadPdf() {
     if (!material) return;
     const isMacelleria = departmentName.toLowerCase().trim() === "macelleria";
+    const { jsPDF, autoTable } = await loadPdfTools();
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
     doc.setFontSize(16);

@@ -11,8 +11,7 @@ import { hashPin } from "@/hooks/useOperators";
 import { toast } from "sonner";
 import { UserPlus, UserCircle2, Trash2, KeyRound, Loader2, ListChecks, Sparkles, Thermometer, Pencil, Copy, AtSign, Bell, FileDown, ShieldCheck, HeartPulse, EyeOff, Settings2, AlertTriangle } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { loadPdfTools } from "@/lib/pdfTools";
 import { useCompany } from "@/hooks/useCompany";
 
 type Op = {
@@ -570,7 +569,8 @@ export default function OperatorsTab() {
 
 const FREQ_LABEL_PDF = { daily: "Giornaliero", weekly: "Settimanale", monthly: "Mensile" } as const;
 
-function downloadSummaryPdf(list: Op[], assignments: Assignment[], assets: Asset[], company: any) {
+async function downloadSummaryPdf(list: Op[], assignments: Assignment[], assets: Asset[], company: any) {
+  const { jsPDF, autoTable } = await loadPdfTools();
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   doc.setFontSize(16);
   doc.text("Riepilogo Compiti Assegnati", 14, 20);

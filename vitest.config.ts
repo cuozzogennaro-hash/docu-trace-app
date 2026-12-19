@@ -1,9 +1,10 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { imagetools } from "vite-imagetools";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), imagetools()],
   test: {
     environment: "jsdom",
     globals: true,

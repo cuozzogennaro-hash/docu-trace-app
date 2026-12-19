@@ -3,7 +3,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSession } from "@/hooks/useOperatorSession";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, Thermometer, ClipboardList, ShieldCheck, Archive, FileText } from "lucide-react";
-import logoShield from "@/assets/logo-shield.png";
+import logoShield from "@/assets/logo-shield.png?w=128&format=webp";
 
 export default function Landing() {
   const { session, loading } = useAuth();

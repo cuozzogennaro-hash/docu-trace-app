@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { Building2, UserCircle2, AtSign, Loader2 } from "lucide-react";
 import { getPaddleEnvironment } from "@/lib/paddle";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import logoShield from "@/assets/logo-shield.png";
+import logoShield from "@/assets/logo-shield.png?w=128&format=webp";
 
 export default function AuthPage() {
   const { session, loading } = useAuth();

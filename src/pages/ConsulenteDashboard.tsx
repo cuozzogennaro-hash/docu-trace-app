@@ -17,7 +17,7 @@ import { Building2, ShieldCheck, AlertTriangle, Eye, Copy, FileDown, Loader2, Lo
 import { toast } from "sonner";
 import ConsulenteClientDetail from "./ConsulenteClientDetail";
 import { generateClientHaccpReport } from "@/lib/consulenteReport";
-import logoShield from "@/assets/logo-shield.png";
+import logoShield from "@/assets/logo-shield.png?w=128&format=webp";
 import { buildClientNameMap, resolveClientName, displayClientName } from "@/lib/consulenteClientNames";
 
 type Cliente = {
